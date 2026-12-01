@@ -3,10 +3,10 @@ import type { ContributionRule, Transaction } from "./types";
 
 export type ContributionSpending = (rule: ContributionRule, month: string) => number;
 
-/** Rounds positive cents to the nearest multiple of `step` (halves go up). */
-export function roundToStep(cents: number, step: number): number {
+/** Rounds positive cents up to the next multiple of `step`; the epsilon absorbs float noise from the share. */
+export function ceilToStep(cents: number, step: number): number {
   if (cents <= 0) return 0;
-  return Math.round(cents / step) * step;
+  return Math.ceil(cents / step - 1e-9) * step;
 }
 
 /** Net spending (positive cents) booked on an account in the given categories during a month. */
@@ -21,13 +21,13 @@ export function categorySpending(txns: Transaction[], accountId: string, categor
 
 /**
  * Amount to transfer: fixed part + share of the spending. The exact spending is split first,
- * then the share is rounded to the nearest step (464,16 * 50% = 232,08 -> 232).
+ * then the share is rounded up to the step (464,16 * 50% = 232,08 -> 233).
  */
 export function contributionAmount(
   rule: Pick<ContributionRule, "fixedCents" | "sharePercent" | "roundingCents">,
   spendingCents: number,
 ): number {
-  return rule.fixedCents + roundToStep((spendingCents * rule.sharePercent) / 100, rule.roundingCents);
+  return rule.fixedCents + ceilToStep((spendingCents * rule.sharePercent) / 100, rule.roundingCents);
 }
 
 /**
