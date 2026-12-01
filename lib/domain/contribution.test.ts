@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { categorySpending, ceilToStep, contributionAmount, contributionBase } from "./contribution";
+import { categorySpending, contributionAmount, contributionBase, roundToStep } from "./contribution";
 import { contribution, txn } from "./fixtures";
 
-describe("ceilToStep", () => {
-  it("rounds up to the step like CEILING(x, 10)", () => {
-    expect(ceilToStep(14050, 1000)).toBe(15000);
-    expect(ceilToStep(15000, 1000)).toBe(15000);
-    expect(ceilToStep(0, 1000)).toBe(0);
-    expect(ceilToStep(-500, 1000)).toBe(0);
+describe("roundToStep", () => {
+  it("rounds to the nearest step, halves up", () => {
+    expect(roundToStep(14050, 1000)).toBe(14000);
+    expect(roundToStep(14500, 1000)).toBe(15000);
+    expect(roundToStep(15000, 1000)).toBe(15000);
+    expect(roundToStep(0, 1000)).toBe(0);
+    expect(roundToStep(-500, 1000)).toBe(0);
   });
 });
 
@@ -27,17 +28,19 @@ describe("categorySpending", () => {
 });
 
 describe("contributionAmount", () => {
-  it("adds the fixed part to half the spending rounded up to 10 euro", () => {
-    // 800 + CEILING(280.57, 10) / 2 = 945
-    expect(contributionAmount(contribution(), 28057)).toBe(94500);
+  it("adds the fixed part to half the spending rounded to the nearest 10 euro", () => {
+    // 800 + ROUND(280.57 / 2, -1) = 940
+    expect(contributionAmount(contribution(), 28057)).toBe(94000);
     expect(contributionAmount(contribution({ sharePercent: 0 }), 28057)).toBe(80000);
   });
 
-  it("rounds the total spending before splitting it", () => {
+  it("splits the exact spending, then rounds the share to the nearest euro", () => {
     const share = contribution({ fixedCents: 0, sharePercent: 50, roundingCents: 100 });
+    // 464.16 / 2 = 232.08 -> 232 (not 465 / 2 = 232.50)
+    expect(contributionAmount(share, 46416)).toBe(23200);
     expect(contributionAmount(share, 34188)).toBe(17100);
-    expect(contributionAmount(share, 34250)).toBe(17150);
-    expect(contributionAmount(share, 34200)).toBe(17100);
+    expect(contributionAmount(share, 34250)).toBe(17100);
+    expect(contributionAmount(share, 34300)).toBe(17200);
   });
 
   it("keeps the exact amount for the card settlement without rounding", () => {
