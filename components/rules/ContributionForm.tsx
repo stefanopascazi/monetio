@@ -100,9 +100,9 @@ export function ContributionForm({ action, accounts, categories, contribution: c
       />
       <Select
         name="roundingCents"
-        label="Arrotonda la spesa per eccesso a"
+        label="Arrotonda la quota a"
         defaultValue={String(c?.roundingCents ?? 1)}
-        hint="La spesa totale viene arrotondata prima di applicare la percentuale"
+        hint="La spesa esatta viene ripartita, poi la quota è arrotondata al valore più vicino"
         options={[
           { value: "1", label: "Centesimo (importo esatto)" },
           { value: "100", label: "1 €" },
