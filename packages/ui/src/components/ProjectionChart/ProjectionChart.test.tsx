@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ProjectionChart } from "./ProjectionChart";
 
@@ -26,5 +26,14 @@ describe("ProjectionChart", () => {
   it("renders nothing with one point", () => {
     const { container } = render(<ProjectionChart data={[data[0]]} />);
     expect(container.firstChild).toBeNull();
+  });
+
+  it("drops the hover when data shrinks under the hovered point", () => {
+    const { container, rerender } = render(<ProjectionChart data={data} />);
+    // jsdom rects have zero width: any positive clientX maps to the last point.
+    fireEvent.mouseMove(container.querySelector(".mio-chart__hit")!, { clientX: 1 });
+    expect(container.querySelector(".mio-tooltip")).not.toBeNull();
+    rerender(<ProjectionChart data={data.slice(0, 2)} />);
+    expect(container.querySelector(".mio-tooltip")).toBeNull();
   });
 });

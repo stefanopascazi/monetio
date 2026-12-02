@@ -41,4 +41,12 @@ describe("CategoryDonut", () => {
     fireEvent.mouseEnter(screen.getAllByText("Groceries")[0].closest("li")!);
     expect(screen.getAllByText("Groceries")).toHaveLength(3);
   });
+
+  it("drops the focused slice when data shrinks under it", () => {
+    const { container, rerender } = render(<CategoryDonut data={data} />);
+    fireEvent.mouseEnter(container.querySelectorAll(".mio-donut__row")[4]);
+    expect(container.querySelector(".mio-donut__caption")).not.toHaveTextContent("Spent");
+    rerender(<CategoryDonut data={data.slice(0, 2)} />);
+    expect(container.querySelector(".mio-donut__caption")).toHaveTextContent("Spent");
+  });
 });

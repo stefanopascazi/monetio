@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useHoverIndex } from "../../hooks/useHoverIndex";
 import { arcPath } from "../../utils/chart";
 import { cx } from "../../utils/cx";
 import { formatMoney } from "../../utils/format";
@@ -43,8 +43,8 @@ export function sliceAngles(slices: CategorySlice[], total: number): { a0: numbe
 
 /** Spending split by category with total in the center and a value legend. */
 export function CategoryDonut({ data, caption = messages.chart.spent, size = 168, currency, title = messages.chart.byCategory, className }: CategoryDonutProps) {
-  const [hover, setHover] = useState<number | null>(null);
   const slices = foldSlices(data);
+  const [hover, setHover] = useHoverIndex(data, slices.length);
   const total = slices.reduce((s, d) => s + d.valueCents, 0);
   const r = size / 2;
   const inner = r - 22;

@@ -20,4 +20,13 @@ describe("CashflowChart", () => {
     fireEvent.mouseEnter(container.querySelectorAll(".mio-chart__hit")[1]);
     expect(container.querySelector(".mio-tooltip")).toHaveTextContent("Net−€400");
   });
+
+  it("drops the tooltip when data shrinks under a hovered column", () => {
+    const year = Array.from({ length: 12 }, (_, i) => ({ label: `M${i}`, incomeCents: 1000, expenseCents: 500 }));
+    const { container, rerender } = render(<CashflowChart data={year} />);
+    fireEvent.mouseEnter(container.querySelectorAll(".mio-chart__hit")[10]);
+    expect(container.querySelector(".mio-tooltip")).not.toBeNull();
+    rerender(<CashflowChart data={year.slice(0, 3)} />);
+    expect(container.querySelector(".mio-tooltip")).toBeNull();
+  });
 });

@@ -2,6 +2,7 @@ import { act, render, renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { useControllableState } from "./useControllableState";
 import { useElementWidth } from "./useElementWidth";
+import { useHoverIndex } from "./useHoverIndex";
 
 describe("useControllableState", () => {
   it("manages internal state when uncontrolled", () => {
@@ -53,5 +54,30 @@ describe("useElementWidth", () => {
     act(() => cb([{ contentRect: { width: 480 } } as ResizeObserverEntry], {} as ResizeObserver));
     expect(width).toBe(480);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("useHoverIndex", () => {
+  it("keeps the index set on the current data", () => {
+    const data = [1, 2, 3];
+    const { result } = renderHook(() => useHoverIndex(data, data.length));
+    act(() => result.current[1](2));
+    expect(result.current[0]).toBe(2);
+    act(() => result.current[1](null));
+    expect(result.current[0]).toBeNull();
+  });
+
+  it("resets when the data changes", () => {
+    const { result, rerender } = renderHook(({ data }) => useHoverIndex(data, data.length), { initialProps: { data: [1, 2, 3] } });
+    act(() => result.current[1](1));
+    rerender({ data: [1, 2, 3] });
+    expect(result.current[0]).toBeNull();
+  });
+
+  it("ignores an index past the length", () => {
+    const data = [1, 2];
+    const { result } = renderHook(() => useHoverIndex(data, data.length));
+    act(() => result.current[1](5));
+    expect(result.current[0]).toBeNull();
   });
 });

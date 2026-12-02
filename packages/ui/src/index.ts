@@ -8,6 +8,7 @@ export * from "./utils/search";
 export * from "./utils/theme";
 export * from "./hooks/useControllableState";
 export * from "./hooks/useElementWidth";
+export * from "./hooks/useHoverIndex";
 export * from "./hooks/useTheme";
 
 // Actions and inputs
