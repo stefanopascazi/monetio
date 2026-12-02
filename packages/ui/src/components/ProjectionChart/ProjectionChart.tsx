@@ -1,8 +1,8 @@
 "use client";
 
 import type { MouseEvent } from "react";
-import { useState } from "react";
 import { useElementWidth } from "../../hooks/useElementWidth";
+import { useHoverIndex } from "../../hooks/useHoverIndex";
 import { bandPath, linePath, linearScale, niceTicks } from "../../utils/chart";
 import { cx } from "../../utils/cx";
 import { formatMoney } from "../../utils/format";
@@ -33,7 +33,7 @@ const M = { top: 12, right: 72, bottom: 24, left: 52 };
 /** Balance history (solid) continuing into a forecast (dashed) with a confidence band. */
 export function ProjectionChart({ data, height = 240, currency, title = messages.chart.projectionTitle, className }: ProjectionChartProps) {
   const [ref, width] = useElementWidth<HTMLDivElement>();
-  const [hover, setHover] = useState<number | null>(null);
+  const [hover, setHover] = useHoverIndex(data, data.length);
   if (data.length < 2) return null;
 
   const values = data.flatMap((d) => [d.valueCents, d.lowCents ?? d.valueCents, d.highCents ?? d.valueCents]);

@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
 import { useElementWidth } from "../../hooks/useElementWidth";
+import { useHoverIndex } from "../../hooks/useHoverIndex";
 import { barPath, linearScale, niceTicks } from "../../utils/chart";
 import { cx } from "../../utils/cx";
 import { formatMoney } from "../../utils/format";
@@ -28,7 +28,7 @@ const M = { top: 8, right: 4, bottom: 24, left: 44 };
 /** Income vs expense per period as paired columns from one baseline. */
 export function CashflowChart({ data, height = 220, currency, title = messages.chart.cashflow, className }: CashflowChartProps) {
   const [ref, width] = useElementWidth<HTMLDivElement>();
-  const [hover, setHover] = useState<number | null>(null);
+  const [hover, setHover] = useHoverIndex(data, data.length);
 
   const max = Math.max(1, ...data.flatMap((d) => [d.incomeCents, d.expenseCents]));
   const ticks = niceTicks(0, max, 5);
