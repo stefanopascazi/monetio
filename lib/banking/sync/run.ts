@@ -7,6 +7,7 @@ import type { BalanceResource, TransactionResource } from "../enable-banking/typ
 import { createMatcher } from "../../import/matches.ts";
 import { virtualEntries } from "../reconcile/expectations.ts";
 import { type OwnBankRow, PAIR_WINDOW_DAYS, pairTransfers } from "../reconcile/pairing.ts";
+import { type LooseRow, type Merge, REMATCH_DAYS, rematchLoose, takenIds } from "../reconcile/rematch.ts";
 import { nameStopWords } from "../reconcile/text.ts";
 import type { DueEntry } from "../../domain/schedule.ts";
 import { type CategoryHints, withMatchedCategories } from "./categories.ts";
@@ -41,6 +42,8 @@ export type SyncStore = {
   loadExisting(accountId: string, from: ISODate): Promise<{ candidates: Candidate[]; reviewRefs: string[] }>;
   /** Household account IBANs and member names: identity evidence for the matcher (#144). */
   loadMatchContext?(target: SyncTarget): Promise<MatchFacts>;
+  /** Plain bank rows of the account from a date (no rule, no transfer), re-matched on each sync. */
+  loadLooseRows?(accountId: string, from: ISODate): Promise<LooseRow[]>;
   /** Plain bank movements of the household's other bank-fed accounts from a date, for transfer pairing. */
   loadPairRows?(target: SyncTarget, from: ISODate): Promise<OwnBankRow[]>;
   /** Category matches of the account and the household categories. */
@@ -48,7 +51,8 @@ export type SyncStore = {
   /** Categorised movements of the account with these amounts from a date, evidence for inference (#132). */
   loadInferenceHistory?(accountId: string, amounts: number[], from: ISODate): Promise<HistoryMovement[]>;
   /** `virtuals`: agenda entries behind virtual candidates, recorded when reconciled (#144). */
-  apply(target: SyncTarget, decisions: Decision[], virtuals?: Record<string, DueEntry>): Promise<void>;
+  /** `merges`: stored bank rows to merge into the expectations they pay. */
+  apply(target: SyncTarget, decisions: Decision[], virtuals?: Record<string, DueEntry>, merges?: Merge[]): Promise<void>;
   /** MonetIO booked balance of the account, read after `apply`. */
   loadBookedBalance?(accountId: string): Promise<number>;
   saveStatus(bankAccountId: string, status: SyncStatus): Promise<void>;
@@ -75,7 +79,7 @@ export type BankBalance = { cents: number; date: ISODate | null };
 /** `ledger`: pending outflows to keep for the next sync (#133). */
 export type SyncStatus = { syncedAt: Date; balance: BankBalance | null; available?: BankBalance | null; pending?: PendingItem[]; ledger?: PendingLedger; error: string | null };
 
-export type SyncCounts = { inserted: number; reconciled: number; review: number; skipped: number };
+export type SyncCounts = { inserted: number; reconciled: number; review: number; skipped: number; merged?: number };
 
 /** Days re-read on every sync: banks may book late or fix a movement. */
 export const OVERLAP_DAYS = 7;
@@ -83,6 +87,7 @@ export const OVERLAP_DAYS = 7;
 export const FIRST_SYNC_DAYS = 30;
 
 const iso = (d: Date) => d.toISOString().slice(0, 10) as ISODate;
+const maxDate = (a: ISODate, b: ISODate) => (a > b ? a : b);
 
 /** Oldest day a movement may be imported from: the opening date or the owner's choice, the later. */
 export function syncFloor(target: Pick<SyncTarget, "openingDate" | "syncFrom">): ISODate {
@@ -121,6 +126,8 @@ export type SyncPlan = {
   ledger: PendingLedger;
   /** Agenda entries behind the virtual candidates, by candidate id. */
   virtuals: Record<string, DueEntry>;
+  /** Stored bank rows the engine is sure belong to an expectation. */
+  merges: Merge[];
   fetched: number;
   balances: number;
   /** Balance types offered by the bank, logged to tell booked from available ones. */
@@ -131,7 +138,7 @@ export type SyncPlan = {
 export async function planSync(
   target: SyncTarget,
   client: SyncClient,
-  store: Pick<SyncStore, "loadExisting" | "loadCategoryHints" | "loadInferenceHistory" | "loadMatchContext" | "loadPairRows">,
+  store: Pick<SyncStore, "loadExisting" | "loadCategoryHints" | "loadInferenceHistory" | "loadMatchContext" | "loadPairRows" | "loadLooseRows">,
 ): Promise<SyncPlan> {
   const from = syncFrom(target);
   const floor = syncFloor(target);
@@ -142,12 +149,18 @@ export async function planSync(
   const movements = normalizeTransactions(items)
     .filter((m) => m.bookedOn >= start)
     .sort((a, b) => a.bookedOn.localeCompare(b.bookedOn));
-  const { candidates, reviewRefs } = await store.loadExisting(target.accountId, addDays(from, -RULE_WINDOW_DAYS));
+  // Stored rows imported before their expectation existed are re-matched too: candidates reach back as far.
+  const looseFrom = store.loadLooseRows ? maxDate(addDays(start, -REMATCH_DAYS), floor) : start;
+  const [{ candidates, reviewRefs }, loose] = await Promise.all([
+    store.loadExisting(target.accountId, addDays(looseFrom < from ? looseFrom : from, -RULE_WINDOW_DAYS)),
+    store.loadLooseRows ? store.loadLooseRows(target.accountId, looseFrom) : Promise.resolve([] as LooseRow[]),
+  ]);
   // Hints serve the matcher (category as identity evidence) and the movements inserted afterwards.
-  const [hints, facts] = movements.length
-    ? await Promise.all([store.loadCategoryHints?.(target) ?? null, store.loadMatchContext?.(target) ?? null])
-    : [null, null];
-  const matched = matchMovements(movements, candidates, reviewRefs, matchContext(facts, hints));
+  const [hints, facts] =
+    movements.length || loose.length ? await Promise.all([store.loadCategoryHints?.(target) ?? null, store.loadMatchContext?.(target) ?? null]) : [null, null];
+  const ctx = matchContext(facts, hints);
+  const matched = matchMovements(movements, candidates, reviewRefs, ctx);
+  const merges = rematchLoose(loose, candidates, ctx, takenIds(matched));
   const pairRows = matched.some((d) => d.type === "insert") && store.loadPairRows ? await store.loadPairRows(target, addDays(start, -PAIR_WINDOW_DAYS)) : [];
   const paired = pairRows.length
     ? pairTransfers(matched, pairRows, { accountId: target.accountId, accountIban: facts?.ownIban ?? null, accountByIban: facts ? new Map(facts.ibans) : undefined, names: facts ? nameStopWords(facts.names) : undefined })
@@ -167,6 +180,7 @@ export async function planSync(
     pending: normalizePending(items),
     ledger: dated.ledger,
     virtuals: virtualEntries(candidates),
+    merges,
     fetched: items.length,
     balances: balances.length,
     balanceTypes: balances.map((b) => b.balance_type ?? "?"),
@@ -182,8 +196,8 @@ async function pendingGap(target: SyncTarget, plan: SyncPlan, store: SyncStore):
 
 export async function syncBankAccount(target: SyncTarget, client: SyncClient, store: SyncStore, now: Date): Promise<SyncResult> {
   const plan = await planSync(target, client, store);
-  await store.apply(target, plan.decisions, plan.virtuals);
+  await store.apply(target, plan.decisions, plan.virtuals, plan.merges);
   const ledger = nextLedger({ ledger: plan.ledger, pending: plan.pending, gapCents: await pendingGap(target, plan, store), today: todayISO(now) });
   await store.saveStatus(target.bankAccountId, { syncedAt: now, balance: plan.balance, available: plan.available, pending: plan.pending, ledger, error: null });
-  return { ...countDecisions(plan.decisions), from: plan.from, fetched: plan.fetched, balances: plan.balances, balanceTypes: plan.balanceTypes, pending: plan.pending.length };
+  return { ...countDecisions(plan.decisions), merged: plan.merges.length, from: plan.from, fetched: plan.fetched, balances: plan.balances, balanceTypes: plan.balanceTypes, pending: plan.pending.length };
 }

@@ -94,6 +94,20 @@ describe("planSync transfer pairing", () => {
   });
 });
 
+describe("planSync re-matching", () => {
+  it("merges stored bank rows into expectations not taken by the new movements", async () => {
+    const client = { getBalances: vi.fn(async () => []), getTransactions: vi.fn(async () => []) };
+    const due = { id: "d1", bookedOn: "2026-11-03" as const, amountCents: 220000, description: "Stipendio", fromRule: true, bankRef: null, counterpartId: null, schedule: "due" as const, categoryId: "salary" };
+    const store = {
+      loadExisting: vi.fn(async () => ({ candidates: [due], reviewRefs: [] })),
+      loadLooseRows: vi.fn(async () => [{ id: "row", movement: { ref: "b", bookedOn: "2026-11-02" as const, amountCents: 246959, description: "Emolumenti", counterpartyIban: null }, categoryId: "salary" }]),
+    };
+    const plan = await planSync({ ...target, syncFrom: "2026-11-01", lastSyncedAt: new Date("2026-11-18T06:00:00Z") }, client, store);
+    expect(plan.merges).toMatchObject([{ rowId: "row", transactionIds: ["d1"] }]);
+    expect(store.loadLooseRows).toHaveBeenCalledWith("acc1", "2026-11-01");
+  });
+});
+
 describe("matchContext", () => {
   it("builds IBAN map, stop words and category lookup", () => {
     const ctx = matchContext(
@@ -151,7 +165,7 @@ describe("syncBankAccount", () => {
       ["insert", "b"],
       ["skip", "c"],
     ]);
-    expect(counts).toEqual({ inserted: 1, reconciled: 1, review: 0, skipped: 1, from: "2026-10-19", fetched: 4, balances: 1, balanceTypes: ["CLBD"], pending: 0 });
+    expect(counts).toEqual({ inserted: 1, reconciled: 1, review: 0, skipped: 1, merged: 0, from: "2026-10-19", fetched: 4, balances: 1, balanceTypes: ["CLBD"], pending: 0 });
     expect(store.saveStatus).toHaveBeenCalledWith("ba1", { syncedAt: now, balance: { cents: 95000, date: "2026-11-18" }, available: null, pending: [], ledger: { offsetCents: 0, entries: [] }, error: null });
   });
 });

@@ -14,9 +14,9 @@ const iso = (d: Date | string) => (typeof d === "string" ? d : d.toISOString()).
 const eur = (cents: number) => (cents / 100).toFixed(2);
 
 /** Bank rows not linked to an expectation, plus unresolved reviews, since `since`. */
-async function loadBankMovements(sql: Sql, accountId: string, since: ISODate): Promise<{ movements: BankMovement[]; rowIds: Set<string> }> {
+async function loadBankMovements(sql: Sql, accountId: string, since: ISODate): Promise<{ movements: BankMovement[]; rowIds: Set<string>; categories: Map<string, string | null> }> {
   const [rows, reviews] = await Promise.all([
-    sql`select id, bank_ref, coalesce(bank_booked_on, booked_on) as on, amount_cents, coalesce(bank_description, description) as description, bank_counterparty_iban
+    sql`select id, bank_ref, coalesce(bank_booked_on, booked_on) as on, amount_cents, coalesce(bank_description, description) as description, bank_counterparty_iban, category_id
         from transactions where account_id = ${accountId} and source = 'bank' and bank_ref is not null and parent_transaction_id is null
           and booked_on >= ${since}`,
     sql`select bank_ref, booked_on as on, amount_cents, description from bank_sync_reviews where account_id = ${accountId} and resolved_at is null and booked_on >= ${since}`,
@@ -25,7 +25,7 @@ async function loadBankMovements(sql: Sql, accountId: string, since: ISODate): P
     ...rows.map((r) => ({ ref: r.bank_ref, bookedOn: iso(r.on), amountCents: Number(r.amount_cents), description: r.description, counterpartyIban: r.bank_counterparty_iban ?? null })),
     ...reviews.map((r) => ({ ref: r.bank_ref, bookedOn: iso(r.on), amountCents: Number(r.amount_cents), description: r.description, counterpartyIban: null })),
   ].sort((a, b) => a.bookedOn.localeCompare(b.bookedOn));
-  return { movements, rowIds: new Set(rows.map((r) => String(r.id))) };
+  return { movements, rowIds: new Set(rows.map((r) => String(r.id))), categories: new Map(rows.map((r) => [String(r.bank_ref), r.category_id ?? null])) };
 }
 
 function describeDecision(d: Decision, byId: Map<string, Candidate>): string {
@@ -40,12 +40,14 @@ export async function reconcileReport(sql: Sql, store: BankSyncStore, targets: S
   const out: string[] = [];
   for (const t of targets) {
     const [{ name }] = await sql`select name from accounts where id = ${t.accountId}`;
-    const { movements, rowIds } = await loadBankMovements(sql, t.accountId, since);
+    const { movements, rowIds, categories } = await loadBankMovements(sql, t.accountId, since);
     const existing = await store.loadExisting(t.accountId, addDays(since, -5));
     // The bank rows themselves are the movements, not expectations.
     const candidates = existing.candidates.filter((c) => !rowIds.has(c.id) && !c.bankRef);
     const [hints, facts] = await Promise.all([store.loadCategoryHints?.(t) ?? null, store.loadMatchContext?.(t) ?? null]);
-    const decisions = matchMovements(movements, candidates, [], matchContext(facts, hints));
+    // As in the sync's re-matching: the row's own category is identity evidence.
+    const ctx = matchContext(facts, hints);
+    const decisions = matchMovements(movements, candidates, [], { ...ctx, categoryOf: (m) => categories.get(m.ref) ?? ctx.categoryOf?.(m) ?? null });
     const byId = new Map(candidates.map((c) => [c.id, c]));
     out.push(`\n== ${name} (${movements.length} movimenti bancari, ${candidates.length} attese aperte) ==`);
     for (const d of decisions) {

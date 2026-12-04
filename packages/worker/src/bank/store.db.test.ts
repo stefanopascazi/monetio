@@ -181,3 +181,37 @@ describe.skipIf(!sql)("bank sync store transfer pairing (#144)", () => {
     });
   });
 });
+
+describe.skipIf(!sql)("bank sync store re-matching (#144)", () => {
+  it("merges a stored bank row into a due occurrence and undo brings it back", async () => {
+    await withAccount(async (tx, { hh, acc, auto }) => {
+      const [{ id: user }] = await tx<{ id: string }[]>`select id from auth.users limit 1`;
+      const [{ id: conn }] = await tx<{ id: string }[]>`
+        insert into bank_connections (user_id, household_id, aspsp_name, aspsp_country, session_id_sealed, valid_until)
+        values (${user}, ${hh}, 'Banca', 'IT', 'v1.a.b.c', now() + interval '1 day') returning id`;
+      const [{ id: ba }] = await tx<{ id: string }[]>`insert into bank_accounts (connection_id, uid, account_id, sync_confirmed_at) values (${conn}, 'u-acc', ${acc}, now()) returning id`;
+      const today = new Date().toISOString().slice(0, 10);
+      await tx`insert into recurring_rules (household_id, account_id, kind, description, amount_cents, schedule, day_of_month, start_date, category_id)
+        values (${hh}, ${acc}, 'income', 'Stipendio', 220000, 'due', ${Number(today.slice(8, 10))}, ${today.slice(0, 8) + "01"}, ${auto})`;
+      const [{ id: row }] = await tx<{ id: string }[]>`
+        insert into transactions (household_id, account_id, kind, status, source, amount_cents, booked_on, description, bank_ref, category_id)
+        values (${hh}, ${acc}, 'income', 'booked', 'bank', 246959, ${today}, 'Emolumenti ACME', 'bank-s', ${auto}) returning id`;
+      const store = createPostgresBankSyncStore(tx as unknown as Sql);
+      const loose = await store.loadLooseRows!(acc, today as never);
+      expect(loose.map((l) => l.id)).toEqual([row]);
+      const { candidates } = await store.loadExisting(acc, today as never);
+      const virtual = candidates.find((c) => c.id.startsWith("v:"))!;
+      const target = { bankAccountId: ba, uid: "u-acc", userId: user, householdId: hh, accountId: acc, openingDate: "2026-01-01" as const, syncFrom: null, lastSyncedAt: null, connectionCreatedAt: new Date() };
+      await store.apply(target, [], { [virtual.id]: virtual.entry! }, [{ rowId: row, movement: loose[0].movement, transactionIds: [virtual.id] }]);
+
+      const after = await tx`select source, amount_cents, bank_ref, recurring_rule_id is not null as from_rule from transactions where household_id = ${hh} and kind = 'income'`;
+      expect(after.map((r) => [r.source, Number(r.amount_cents), r.bank_ref, r.from_rule])).toEqual([["rule", 246959, "bank-s", true]]);
+
+      const [{ id: batch }] = await tx<{ id: string }[]>`select id from bank_sync_batches where bank_account_id = ${ba}`;
+      await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: user, role: "authenticated" })}, true)`;
+      await tx`select undo_bank_sync(${batch})`;
+      const undone = await tx`select id, source, bank_ref from transactions where household_id = ${hh} and kind = 'income'`;
+      expect(undone.map((r) => [r.id, r.source, r.bank_ref])).toEqual([[row, "bank", "bank-s"]]);
+    });
+  });
+});
