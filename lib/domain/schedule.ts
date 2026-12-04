@@ -60,6 +60,8 @@ export interface DueEntry {
   paymentMethod: PaymentMethod | null;
   /** Bonifico/CBill/transfer rule: booking also books it as a linked expense. Positive, 0 = no fee. */
   feeCents: number;
+  /** Occurrence of an estimate rule (a monthly budget), matchable with a bank movement (#146). */
+  estimate?: boolean;
 }
 
 function ruleEntry(r: RecurringRule, date: ISODate, today: ISODate, overrides?: OverrideMap): DueEntry {
@@ -171,6 +173,23 @@ export function dueEntries(
         .map((d) => contributionEntry(c, d, today, spending)),
     );
   return [...fromRules, ...fromContributions].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * Estimate occurrences of the current month not recorded yet (#146): recording one closes the
+ * estimate, so a bank movement can settle it. Estimates closed from the month recap (zero) are left out.
+ */
+export function estimateEntries(rules: RecurringRule[], booked: Set<string>, today: ISODate, overrides?: OverrideMap): DueEntry[] {
+  const month = monthKey(today);
+  return rules
+    .filter((r) => r.active && r.schedule === "estimate")
+    .flatMap((r) =>
+      occurrences(r, `${month}-01` as ISODate, endOfMonth(month))
+        .filter((d) => !booked.has(ruleKey(r.id, d, r.frequency)))
+        .map((d) => ({ ...ruleEntry(r, d, today, overrides), estimated: true, overdue: false, estimate: true }))
+        .filter((e) => e.amountCents !== 0),
+    )
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** Upcoming occurrences of all active rules (any schedule) in the next days, for the agenda. */

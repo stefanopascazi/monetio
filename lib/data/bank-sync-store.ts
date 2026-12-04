@@ -1,5 +1,6 @@
 import "server-only";
 import { normalizeIban } from "../banking/identifiers";
+import { rejectionKey } from "../banking/reconcile/types";
 import type { CategoryHints } from "../banking/sync/categories";
 import type { SyncStore } from "../banking/sync/run";
 import type { ISODate } from "../domain/types";
@@ -65,15 +66,18 @@ export function createPreviewSyncStore(supabase: Client): Pick<SyncStore, "loadE
     },
 
     async loadMatchContext(target) {
-      const [accounts, members] = await Promise.all([
+      const [accounts, members, rejected] = await Promise.all([
         supabase.from("accounts").select("id, iban").eq("household_id", target.householdId).neq("id", target.accountId).not("iban", "is", null),
         supabase.from("household_members").select("display_name").eq("household_id", target.householdId),
+        supabase.from("bank_match_rejections").select("bank_ref, expectation").eq("account_id", target.accountId).limit(5000),
       ]);
       if (accounts.error) throw accounts.error;
       if (members.error) throw members.error;
+      if (rejected.error) throw rejected.error;
       return {
         ibans: (accounts.data ?? []).map((a) => [normalizeIban(a.iban as string), a.id] as [string, string]),
         names: (members.data ?? []).map((m) => m.display_name),
+        rejected: (rejected.data ?? []).map((r) => rejectionKey(r.bank_ref, r.expectation)),
       };
     },
 

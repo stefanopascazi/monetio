@@ -7,7 +7,7 @@ import { StreamBlock } from "@/components/common/StreamBlock";
 import { TopBarAction } from "@/components/shell/TopBarAction";
 import { bankAccountsFor } from "@/lib/banking/connections";
 import { listMyBankConnections } from "@/lib/data/bank-connections";
-import { listOpenBankReviews } from "@/lib/data/bank-reviews";
+import { loadBankMatching } from "@/lib/data/bank-matching";
 import { getContext } from "@/lib/data/context";
 import { listAccounts } from "@/lib/data/queries";
 import { recapMonth } from "@/lib/data/recap-month";
@@ -16,7 +16,7 @@ import { todayISO } from "@/lib/domain/dates";
 import { accountHref, adjacentAccounts, switcherAccounts } from "@/lib/navigation/account-nav";
 import { AccountPanes } from "./AccountPanes";
 import { AccountBankCard } from "./sections/AccountBankCard";
-import { AccountBankReviews } from "./sections/AccountBankReviews";
+import { AccountToMatch } from "./sections/AccountToMatch";
 import { BalanceHistoryCard } from "./sections/BalanceHistoryCard";
 import { MonthRecapCard } from "./sections/MonthRecapCard";
 import { StatementCard } from "./sections/StatementCard";
@@ -28,14 +28,14 @@ import { UncategorisedCard } from "./sections/UncategorisedCard";
  * New movements come from the top bar "+".
  */
 export async function StatementView({ id, searchParams }: { id: string; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const [ctx, accounts, sp, connections, reviews] = await Promise.all([getContext(), listAccounts(), searchParams, listMyBankConnections(), listOpenBankReviews()]);
+  const [ctx, accounts, sp, connections, matching] = await Promise.all([getContext(), listAccounts(), searchParams, listMyBankConnections(), loadBankMatching()]);
   const account = accounts.find((a) => a.id === id);
   if (!account) notFound();
 
   const today = todayISO();
-  // "Banca" tab: the viewer's own bank feeds this account, or another member's left movements to review.
-  const toReview = reviews.filter((r) => r.accountId === id).length;
-  const hasBank = toReview > 0 || bankAccountsFor(connections, id).length > 0;
+  // "Banca" tab: the viewer's own bank feeds this account, or another member's bank left movements to match.
+  const toMatch = matching.accounts.find((a) => a.accountId === id)?.proposals.length ?? 0;
+  const hasBank = toMatch > 0 || bankAccountsFor(connections, id).length > 0;
   const period = statementPeriod(sp, today, account.openingDate);
   // Chart year follows the selected period; the latest rows show the current year.
   const year = Number((period.kind === "recent" ? today : period.to).slice(0, 4));
@@ -72,13 +72,13 @@ export async function StatementView({ id, searchParams }: { id: string; searchPa
             hasBank ? (
               <StreamBlock height={240}>
                 <div className="flex flex-col gap-4">
-                  <AccountBankReviews accountId={id} />
+                  <AccountToMatch accountId={id} />
                   <AccountBankCard accountId={id} balanceCents={account.balanceCents} today={today} />
                 </div>
               </StreamBlock>
             ) : undefined
           }
-          bankCount={toReview}
+          bankCount={toMatch}
           openBank={sp.sezione === "banca"}
           uncategorised={
             <StreamBlock height={240}>

@@ -4,7 +4,7 @@ import { addMonthsToKey, monthKey } from "../domain/dates";
 import type { EstimateMovement } from "../domain/estimates";
 import { isDecreasing } from "../domain/estimates";
 import type { ProjectionInput } from "../domain/projection";
-import { bookedOccurrences, dueEntries, overrideMap, upcomingOccurrences } from "../domain/schedule";
+import { bookedOccurrences, dueEntries, estimateEntries, overrideMap, upcomingOccurrences } from "../domain/schedule";
 import type { Account, ContributionRule, OccurrenceOverride, RecurringRule, Transaction } from "../domain/types";
 import { contributionSpendingFrom, estimateUsedFrom, type MonthlyFlow } from "./flow-math";
 import { touchesVisible } from "./rule-visibility";
@@ -42,6 +42,8 @@ export function buildAgenda({ today, rules, contributions, occurrences, flows, o
     flows,
     overrides,
     due: dueEntries(rules, contributions, booked, today, contributionSpendingFrom(flows), { lookbackDays: LOOKBACK_DAYS, horizonDays: 31, overrides }),
+    /** Current month's estimates not recorded yet: matchable with a bank movement (#146). */
+    estimates: estimateEntries(rules, booked, today, overrides),
     upcoming: upcomingOccurrences(
       rules.filter((r) => r.schedule === "auto"),
       booked,

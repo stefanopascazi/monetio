@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BankMovement } from "../sync/normalize";
 import { matchMovements } from "./assign";
-import type { Candidate, Decision } from "./types";
+import { type Candidate, type Decision, rejectionKey } from "./types";
 
 const mv = (over: Partial<BankMovement>): BankMovement => ({ ref: "r1", bookedOn: "2026-12-03", amountCents: -5000, description: "Bonifico", counterpartyIban: null, ...over });
 const cand = (over: Partial<Candidate>): Candidate => ({
@@ -77,5 +77,12 @@ describe("matchMovements (global assignment)", () => {
   it("gives a contested candidate to the closest movement", () => {
     const d = matchMovements([mv({ ref: "far", bookedOn: "2026-12-06" }), mv({ ref: "near", bookedOn: "2026-12-03" })], [cand({})]);
     expect(summary(d)).toEqual({ far: "insert", near: "t1" });
+  });
+
+  it("never pairs what a person rejected, single or cumulative (#146)", () => {
+    const rejected = new Set([rejectionKey("r1", "t1")]);
+    expect(summary(matchMovements([mv({})], [cand({})], [], { rejected }))).toEqual({ r1: "insert" });
+    const noLoan = new Set([rejectionKey("cum", "loan")]);
+    expect(summary(matchMovements([cumulative], joint, [], { rejected: noLoan })).cum).not.toContain("loan");
   });
 });

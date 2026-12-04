@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import type { NamedRef } from "@/components/common/options";
+import { extendHref } from "@/components/matching/match-links";
 import type { TxnView } from "@/lib/data/views";
 import { executionNote } from "@/lib/data/views";
 import { TransactionList } from "./TransactionList";
@@ -16,6 +18,11 @@ export function BankOperationDetails({ t, accounts, categories }: { t: TxnView; 
       <div className="overflow-hidden rounded-[18px] border border-border">
         <TransactionList items={items} accounts={accounts} categories={categories} showAccount={false} />
       </div>
+      {t.bankOperationRef && (
+        <Link href={extendHref(t.accountId, t.bankOperationRef)} className="self-start px-1 text-sm font-semibold text-brand-ink">
+          Copre anche altro? Aggiungi un movimento atteso
+        </Link>
+      )}
     </div>
   );
 }

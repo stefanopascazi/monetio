@@ -7,6 +7,7 @@ describe("activeNavId", () => {
     expect(activeNavId("/conti")).toBe("conti");
     expect(activeNavId("/conti/abc")).toBe("conti");
     expect(activeNavId("/scadenze")).toBe("scadenze");
+    expect(activeNavId("/da-abbinare")).toBe("abbina");
     expect(activeNavId("/sconosciuta")).toBe("");
   });
 
@@ -19,8 +20,8 @@ describe("activeNavId", () => {
 });
 
 describe("entries", () => {
-  it("keeps the phone bar at four items and ids unique", () => {
-    expect(NAV_ENTRIES).toHaveLength(4);
+  it("keeps the phone bar at five items and ids unique", () => {
+    expect(NAV_ENTRIES).toHaveLength(5);
     const ids = [...NAV_ENTRIES, ...MORE_ENTRIES].map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
   });

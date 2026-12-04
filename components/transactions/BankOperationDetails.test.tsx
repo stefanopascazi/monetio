@@ -25,5 +25,6 @@ describe("bank operation in the movement list (#144)", () => {
     expect(await screen.findByText(/Ha pagato insieme questi 2 movimenti previsti/)).toBeInTheDocument();
     expect(screen.getByText("Quota fissa")).toBeInTheDocument();
     expect(screen.getByText("Quota spesa")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Aggiungi un movimento atteso/ })).toHaveAttribute("href", "/da-abbinare?conto=a1&operazione=B");
   });
 });

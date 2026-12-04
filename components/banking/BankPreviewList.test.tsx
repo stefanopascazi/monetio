@@ -16,7 +16,7 @@ describe("BankPreviewList", () => {
         onToggle={vi.fn()}
       />,
     );
-    expect(screen.getByRole("region", { name: "Da rivedere" })).toHaveTextContent("Importo diverso dal previsto");
+    expect(screen.getByRole("region", { name: "Da abbinare" })).toHaveTextContent("Importo diverso dal previsto");
     expect(screen.queryByRole("region", { name: "Nuovi" })).toBeNull();
   });
 });
