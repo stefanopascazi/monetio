@@ -9,7 +9,9 @@ import type { Candidate, MatchContext, MatchReason } from "./types.ts";
 /** Most options shown per bank movement: more would be guesswork. */
 export const MAX_OPTIONS = 3;
 
-export type ProposalOption = { ids: string[]; score: number; reasons: MatchReason[]; amountCents: number; sure: boolean };
+/** What the history of the rule says (#145), shown with the proposal. */
+export type LearnedNote = { samples: number; minCents: number; maxCents: number };
+export type ProposalOption = { ids: string[]; score: number; reasons: MatchReason[]; amountCents: number; sure: boolean; learned?: LearnedNote };
 export type Proposal = { row: LooseRow; options: ProposalOption[] };
 
 const optionKey = (ids: string[]) => [...ids].sort().join("+");
@@ -38,6 +40,16 @@ export function buildProposals(rows: LooseRow[], candidates: Candidate[], ctx: M
     new Set(decisions.flatMap((d, j) => (j !== i && d.type === "reconcile" ? d.transactionIds : [])));
   const sum = (ids: string[]) => ids.reduce((s, id) => s + (byId.get(id)?.amountCents ?? 0), 0);
 
+  const learnedFor = (ids: string[]): LearnedNote | undefined => {
+    const ref = ids.length === 1 ? byId.get(ids[0])?.ruleRef : null;
+    const p = ref ? ctx.profiles?.get(ref) : undefined;
+    return p ? { samples: p.samples, minCents: p.minCents, maxCents: p.maxCents } : undefined;
+  };
+  const withLearned = (o: ProposalOption): ProposalOption => {
+    const learned = o.reasons.includes("history") ? learnedFor(o.ids) : undefined;
+    return learned ? { ...o, learned } : o;
+  };
+
   const out: Proposal[] = [];
   rows.forEach((row, i) => {
     const d = decisions[i];
@@ -55,7 +67,7 @@ export function buildProposals(rows: LooseRow[], candidates: Candidate[], ctx: M
       if (options.length >= MAX_OPTIONS) break;
       options.push({ ids: [e.candidateId], score: e.score, reasons: e.reasons, amountCents: sum([e.candidateId]), sure: false });
     }
-    if (options.length) out.push({ row, options });
+    if (options.length) out.push({ row, options: options.map(withLearned) });
   });
   return out;
 }

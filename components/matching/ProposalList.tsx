@@ -7,7 +7,7 @@ import { matchBankMovements, rejectBankMatch } from "@/app/actions/bank-matching
 import { useToastAction } from "@/hooks/useToastAction";
 import type { AccountMatching } from "@/lib/data/bank-matching";
 import { dateLabel } from "@/lib/domain/dates";
-import { expectationMeta, REASON_LABEL } from "./match-format";
+import { expectationMeta, learnedLabel, REASON_LABEL } from "./match-format";
 import { MatchPanel } from "./MatchPanel";
 
 /** Bank movements with the expectations they may pay: "Abbina" or "Non è questo" (#146). */
@@ -76,6 +76,7 @@ export function ProposalList({ accounts }: { accounts: AccountMatching[] }) {
                       </div>
                       <Amount cents={o.amountCents} tone="neutral" showSign />
                     </div>
+                    {o.learned && <p className="text-xs text-ink-muted first-letter:uppercase">{learnedLabel(o.learned)}</p>}
                     {o.reasons.length > 0 && (
                       <div className="flex flex-wrap gap-1">
                         {o.reasons.map((r) => (

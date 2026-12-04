@@ -3,6 +3,7 @@
 import { normalizeDescription } from "../../import/dedup.ts";
 import type { ISODate } from "../../domain/types.ts";
 import type { BankMovement } from "../sync/normalize.ts";
+import { inBand, MIN_SAMPLES, profileWords, type RuleProfile } from "./profiles.ts";
 import { sharedTokens } from "./text.ts";
 import { type Candidate, type MatchContext, type MatchReason, rejectionKey } from "./types.ts";
 
@@ -54,7 +55,24 @@ function identityReasons(m: BankMovement, c: Candidate, ctx: MatchContext): Matc
   return out;
 }
 
-const BONUS: Partial<Record<MatchReason, number>> = { iban: 0.3, text: 0.2, category: 0.2 };
+const BONUS: Partial<Record<MatchReason, number>> = { iban: 0.3, text: 0.2, category: 0.2, history: 0.2 };
+
+/** Days a learned amount-and-day pattern may miss by and still identify the rule. */
+const HISTORY_DAY_SLACK = 2;
+/** Amount score of an amount outside the default tolerance but inside the learned band. */
+const BAND_SCORE = 0.8;
+
+const shiftDays = (d: ISODate, n: number) => (n ? (new Date(Date.parse(d) + n * DAY_MS).toISOString().slice(0, 10) as ISODate) : d);
+
+/**
+ * The movement looks like the ones that paid this rule before (#145): same bank words, same
+ * counterparty IBAN, or (for banks sending amounts only) an amount in the learned band on the learned day.
+ */
+function historyMatch(m: BankMovement, p: RuleProfile, shiftedGap: number): boolean {
+  if (profileWords(p, m.description).length) return true;
+  if (m.counterpartyIban && p.ibans.includes(m.counterpartyIban)) return true;
+  return inBand(p, m.amountCents) && shiftedGap <= HISTORY_DAY_SLACK;
+}
 
 /** The edge between a movement and a free candidate of the same sign, or null when nothing links them. */
 /** The pair may be considered at all: the IBAN does not exclude it and nobody rejected it. */
@@ -79,20 +97,28 @@ export function scoreEdge(m: BankMovement, c: Candidate, ctx: MatchContext = {})
     return null;
   }
 
-  if (gap > window) return null;
+  // Learned profile: the bank's usual day for this rule, its amount band and words (#145).
+  const profile = c.ruleRef ? ctx.profiles?.get(c.ruleRef) : undefined;
+  const shiftedGap = profile && profile.samples >= MIN_SAMPLES ? dayGap(shiftDays(c.bookedOn, profile.offsetDays), m.bookedOn) : gap;
+  const ruleGap = Math.min(gap, shiftedGap);
+  if (ruleGap > window) return null;
+  const learned = !!profile && historyMatch(m, profile, shiftedGap);
+  const allIds: MatchReason[] = learned ? [...ids, "history"] : ids;
+  const known = allIds.length > 0;
   const amountGap = Math.abs(c.amountCents - m.amountCents) / Math.abs(c.amountCents);
-  const tol = tolerance(c, identity);
-  if (amountGap > tol) return null;
-  const amountScore = exactAmount ? 1 : 1 - amountGap / tol;
-  const dateScore = 1 - gap / (window + 1);
-  const bonus = Math.min(0.5, ids.reduce((s, r) => s + (BONUS[r] ?? 0), 0));
+  const tol = tolerance(c, known);
+  const band = !!profile && inBand(profile, m.amountCents);
+  if (amountGap > tol && !band) return null;
+  const amountScore = exactAmount ? 1 : Math.max(amountGap <= tol ? 1 - amountGap / tol : 0, band ? BAND_SCORE : 0);
+  const dateScore = 1 - ruleGap / (window + 1);
+  const bonus = Math.min(0.5, allIds.reduce((s, r) => s + (BONUS[r] ?? 0), 0));
   const score = Math.min(1, Math.round((0.5 * amountScore + 0.3 * dateScore + bonus) * 1000) / 1000);
   return {
     candidateId: c.id,
     tier: exactAmount ? "exact" : "near",
-    dayGap: gap,
+    dayGap: ruleGap,
     score,
-    reasons: [exactAmount ? "exact_amount" : "close_amount", dateReason, ...ids],
-    identity,
+    reasons: [exactAmount ? "exact_amount" : "close_amount", ruleGap === 0 ? "same_day" : "close_date", ...allIds],
+    identity: known,
   };
 }

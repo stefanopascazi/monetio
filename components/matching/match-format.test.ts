@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expectationMeta, extendSummary, manualSummary, rankExpectations } from "./match-format";
+import { expectationMeta, extendSummary, learnedLabel, manualSummary, rankExpectations } from "./match-format";
 
 const bank = (id: string, amountCents: number, bookedOn = "2026-12-03") => ({ id, ref: id, bookedOn, amountCents, description: "Bonifico", categoryId: null });
 const exp = (id: string, amountCents: number, description = id) => ({ id, bookedOn: "2026-12-03", amountCents, description, virtual: false, kind: "planned" as const, counterpartName: null });
@@ -54,5 +54,12 @@ describe("extendSummary", () => {
     expect(extendSummary(current, []).valid).toBe(false);
     expect(extendSummary(current, [exp("x", -100)]).valid).toBe(false);
     expect(extendSummary(current, [exp("x", 60000)]).valid).toBe(false);
+  });
+});
+
+describe("learnedLabel", () => {
+  it("describes the habit", () => {
+    expect(learnedLabel({ samples: 3, minCents: -25000, maxCents: -20000 })).toMatch(/^come le ultime 3 volte: tra 200,00\s€ e 250,00\s€$/);
+    expect(learnedLabel({ samples: 1, minCents: 5000, maxCents: 5000 })).toMatch(/^come l'ultima volta: 50,00\s€$/);
   });
 });
