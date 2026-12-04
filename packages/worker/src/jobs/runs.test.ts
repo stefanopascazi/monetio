@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createJobRunsPurgeJob, JOB_RUNS_RETENTION_DAYS } from "./runs.ts";
+import { createJobRunsPurgeJob, hourBucket, JOB_RUNS_RETENTION_DAYS } from "./runs.ts";
 
 const now = new Date("2026-12-31T03:00:00Z");
 const ctx = () => ({ log: vi.fn(), signal: new AbortController().signal, now });
@@ -25,5 +25,12 @@ describe("createJobRunsPurgeJob", () => {
     expect(job.isDue!(null, now)).toBe(true);
     expect(job.isDue!(new Date(now.getTime() - 23 * 3_600_000), now)).toBe(false);
     expect(job.isDue!(new Date(now.getTime() - 24 * 3_600_000), now)).toBe(true);
+  });
+});
+
+describe("hourBucket", () => {
+  it("truncates to the start of the UTC hour", () => {
+    expect(hourBucket(new Date("2026-12-31T03:59:59.999Z"))).toEqual(new Date("2026-12-31T03:00:00Z"));
+    expect(hourBucket(new Date("2026-12-31T04:00:00Z"))).toEqual(new Date("2026-12-31T04:00:00Z"));
   });
 });
