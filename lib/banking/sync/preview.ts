@@ -68,7 +68,7 @@ export function withPick<T extends Pick<PreviewItem, "ref" | "description" | "am
   });
 }
 
-/** Movements the owner can choose: new ones and those that would go to "Da rivedere". */
+/** Movements the owner can choose: new ones and doubtful ones (entered, then matched in "Da abbinare"). */
 export const isSelectable = (item: Pick<PreviewItem, "group">) => item.group === "new" || item.group === "review";
 
 /** Selected by default: every choosable movement. */

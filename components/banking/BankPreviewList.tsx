@@ -9,7 +9,7 @@ import { isSelectable, type PreviewGroup, type PreviewItem } from "@/lib/banking
 
 const GROUPS: { group: PreviewGroup; title: string; hint: string }[] = [
   { group: "new", title: "Nuovi", hint: "Non trovati in MonetIO: quelli spuntati vengono aggiunti. La categoria scelta vale anche per i movimenti uguali e il conto la ricorda." },
-  { group: "review", title: "Da rivedere", hint: "Simili a movimenti già registrati: quelli spuntati finiscono in \"Da rivedere\"." },
+  { group: "review", title: "Da abbinare", hint: "Simili a movimenti già registrati: quelli spuntati entrano tra i movimenti e li abbini poi in \"Da abbinare\"." },
   { group: "matched", title: "Già presenti", hint: "Abbinati a movimenti registrati: ricevono solo il riferimento della banca." },
   { group: "known", title: "Già sincronizzati", hint: "Nessuna modifica." },
 ];

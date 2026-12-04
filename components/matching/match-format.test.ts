@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { manualSummary } from "./match-format";
+
+const bank = (id: string, amountCents: number, bookedOn = "2026-12-03") => ({ id, ref: id, bookedOn, amountCents, description: "Bonifico", categoryId: null });
+const exp = (id: string, amountCents: number, description = id) => ({ id, bookedOn: "2026-12-03", amountCents, description, virtual: false });
+
+describe("manualSummary", () => {
+  it("needs both sides and no N:M selection", () => {
+    expect(manualSummary([], [exp("a", -1)]).valid).toBe(false);
+    expect(manualSummary([bank("1", -2), bank("2", -2)], [exp("a", -2), exp("b", -2)]).valid).toBe(false);
+  });
+
+  it("tells which expectation takes the difference", () => {
+    const s = manualSummary([bank("1", -105000)], [exp("a", -80000, "Quota fissa"), exp("b", -23300, "Quota spesa")]);
+    expect(s).toMatchObject({ valid: true, diffCents: -1700 });
+    expect(s.note).toContain("Quota fissa");
+  });
+
+  it("refuses mixed signs and a difference that would flip the sign", () => {
+    expect(manualSummary([bank("1", 100)], [exp("a", -100)]).valid).toBe(false);
+    expect(manualSummary([bank("1", -10)], [exp("a", -100), exp("b", -50)]).valid).toBe(false);
+  });
+
+  it("explains several bank rows paying one expectation", () => {
+    const s = manualSummary([bank("2", 120000, "2026-12-04"), bank("1", 100000, "2026-12-02")], [exp("s", 220000, "Stipendio")]);
+    expect(s.valid).toBe(true);
+    expect(s.note).toContain("02/12/2026");
+  });
+});

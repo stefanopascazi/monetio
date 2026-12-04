@@ -5,7 +5,8 @@ import { AdvisorProvider } from "@/components/advisor/AdvisorProvider";
 import { BellLink } from "@/components/notifications/BellLink";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { QuickCreateSection } from "@/components/quick-create/QuickCreateSection";
-import { AppNav, AppNavFallback } from "@/components/shell/AppNav";
+import { AppNavFallback } from "@/components/shell/AppNav";
+import { AppNavSection } from "@/components/shell/AppNavSection";
 import { NavigationFeedback } from "@/components/shell/NavigationFeedback";
 import { TopBar } from "@/components/shell/TopBar";
 import { advisorEnabled } from "@/lib/data/advisor";
@@ -33,7 +34,7 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
         <NavigationFeedback />
       </Suspense>
       <Suspense fallback={<AppNavFallback />}>
-        <AppNav />
+        <AppNavSection />
       </Suspense>
       {/* They read the pathname: Suspense keeps the pages prerenderable. */}
       <Suspense fallback={null}>
