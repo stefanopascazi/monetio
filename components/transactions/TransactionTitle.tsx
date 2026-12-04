@@ -7,9 +7,11 @@ import { CategoryIcon, categoryTint } from "@/components/common/CategoryIcon";
 /** Compact transaction summary used as an accordion title (phrasing content only). */
 export function TransactionTitle({ t, showAccount = true }: { t: TxnView; showAccount?: boolean }) {
   const meta = [
-    t.categoryName ?? (t.isTransfer ? "Giroconto" : t.kind === "adjustment" ? "Rettifica" : t.isFee ? "Spese" : null),
+    // A bank operation names what it paid (#144).
+    t.bankItems ? `Abbinato a ${t.bankItems.map((i) => i.description).join(", ")}` : null,
+    t.bankItems ? null : t.categoryName ?? (t.isTransfer ? "Giroconto" : t.kind === "adjustment" ? "Rettifica" : t.isFee ? "Spese" : null),
     t.paymentMethod ? PAYMENT_LABEL[t.paymentMethod] : null,
-    t.isTransfer && t.counterpartName ? `${t.amountCents < 0 ? "verso" : "da"} ${t.counterpartName}` : null,
+    !t.bankItems && t.isTransfer && t.counterpartName ? `${t.amountCents < 0 ? "verso" : "da"} ${t.counterpartName}` : null,
     showAccount ? t.accountName : null,
     dateLabel(t.bookedOn),
     t.createdByName ? `di ${t.createdByName}` : null,

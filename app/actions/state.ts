@@ -1,3 +1,4 @@
+import type { BankRowOption } from "@/lib/banking/reconcile/manual";
 import type { FieldErrors } from "@/lib/forms/parse";
 
 /** Result returned by every form Server Action. */
@@ -7,6 +8,8 @@ export interface ActionState {
   errors?: FieldErrors;
   /** Increments on each success so forms can reset. */
   done?: number;
+  /** Bank movements that may already be this payment: the form asks before recording it (#144). */
+  bankMatches?: BankRowOption[];
 }
 
 export const initialActionState: ActionState = {};

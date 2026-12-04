@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TransactionResource } from "../enable-banking/types";
-import { countDecisions, planSync, type SyncStore, type SyncTarget, syncBankAccount, syncFloor, syncFrom } from "./run";
+import { countDecisions, matchContext, planRematch, planSync, type SyncStore, type SyncTarget, syncBankAccount, syncFloor, syncFrom } from "./run";
 
 const target: SyncTarget = {
   bankAccountId: "ba1",
@@ -66,6 +66,74 @@ describe("planSync", () => {
   });
 });
 
+describe("planSync match context", () => {
+  it("passes household IBANs to the matcher: a transfer to an own account reconciles its rule despite the amount", async () => {
+    const out: TransactionResource = { ...txn("sav", "2026-11-12", "250.00"), creditor_account: { iban: "IT60 X054 2811 1010 0000 0123 456" } };
+    const client = { getBalances: vi.fn(async () => []), getTransactions: vi.fn(async () => [out]) };
+    const rule = { id: "r1", bookedOn: "2026-11-12" as const, amountCents: -20000, description: "Risparmi", fromRule: true, bankRef: null, counterpartId: "savings", schedule: "auto" as const };
+    const store = {
+      loadExisting: vi.fn(async () => ({ candidates: [rule], reviewRefs: [] })),
+      loadMatchContext: vi.fn(async () => ({ ibans: [["IT60X0542811101000000123456", "savings"]] as [string, string][], names: [] })),
+    };
+    const plan = await planSync({ ...target, syncFrom: "2026-11-10" }, client, store);
+    expect(plan.decisions[0]).toMatchObject({ type: "reconcile", transactionIds: ["r1"] });
+  });
+});
+
+describe("planSync transfer pairing", () => {
+  it("pairs a new movement with the opposite one stored on another own bank-fed account", async () => {
+    const client = { getBalances: vi.fn(async () => []), getTransactions: vi.fn(async () => [txn("in", "2026-11-12", "550.00", "CRDT")]) };
+    const store = {
+      loadExisting: vi.fn(async () => ({ candidates: [], reviewRefs: [] })),
+      loadMatchContext: vi.fn(async () => ({ ibans: [], names: [], ownIban: "IT00ACC" })),
+      loadPairRows: vi.fn(async () => [{ id: "o1", accountId: "checking", bookedOn: "2026-11-12" as const, amountCents: -55000, text: "Bonifico", iban: "IT00ACC" }]),
+    };
+    const plan = await planSync({ ...target, syncFrom: "2026-11-10" }, client, store);
+    expect(plan.decisions[0]).toMatchObject({ type: "insert", pairWith: { transactionId: "o1", accountId: "checking" } });
+    expect(store.loadPairRows).toHaveBeenCalledWith(expect.objectContaining({ accountId: "acc1" }), "2026-11-08");
+  });
+});
+
+describe("planSync re-matching", () => {
+  it("merges stored bank rows into expectations not taken by the new movements", async () => {
+    const client = { getBalances: vi.fn(async () => []), getTransactions: vi.fn(async () => []) };
+    const due = { id: "d1", bookedOn: "2026-11-03" as const, amountCents: 220000, description: "Stipendio", fromRule: true, bankRef: null, counterpartId: null, schedule: "due" as const, categoryId: "salary" };
+    const store = {
+      loadExisting: vi.fn(async () => ({ candidates: [due], reviewRefs: [] })),
+      loadLooseRows: vi.fn(async () => [{ id: "row", movement: { ref: "b", bookedOn: "2026-11-02" as const, amountCents: 246959, description: "Emolumenti", counterpartyIban: null }, categoryId: "salary" }]),
+    };
+    const plan = await planSync({ ...target, syncFrom: "2026-11-01", lastSyncedAt: new Date("2026-11-18T06:00:00Z") }, client, store);
+    expect(plan.merges).toMatchObject([{ rowId: "row", transactionIds: ["d1"] }]);
+    expect(store.loadLooseRows).toHaveBeenCalledWith("acc1", "2026-11-01");
+  });
+});
+
+describe("planRematch", () => {
+  it("re-matches stored rows of the last weeks without reading the bank", async () => {
+    const due = { id: "d1", bookedOn: "2026-12-03" as const, amountCents: 220000, description: "Stipendio", fromRule: true, bankRef: null, counterpartId: null, schedule: "due" as const, categoryId: "salary" };
+    const store = {
+      loadExisting: vi.fn(async () => ({ candidates: [due], reviewRefs: [] })),
+      loadLooseRows: vi.fn(async () => [{ id: "row", movement: { ref: "b", bookedOn: "2026-12-02" as const, amountCents: 246959, description: "Emolumenti", counterpartyIban: null }, categoryId: "salary" }]),
+    };
+    const plan = await planRematch(target, store, "2026-12-04");
+    expect(plan.merges).toMatchObject([{ rowId: "row", source: "row", transactionIds: ["d1"] }]);
+    expect(store.loadLooseRows).toHaveBeenCalledWith("acc1", "2026-10-30");
+    expect(await planRematch(target, { loadExisting: store.loadExisting }, "2026-12-04")).toEqual({ merges: [], virtuals: {} });
+  });
+});
+
+describe("matchContext", () => {
+  it("builds IBAN map, stop words and category lookup", () => {
+    const ctx = matchContext(
+      { ibans: [["IT1", "a"]], names: ["Mario Rossi"] },
+      { matches: [{ key: "emolumenti acme", direction: 1, categoryId: "c1" }], categories: [{ id: "c1", kind: "income" } as never] },
+    );
+    expect(ctx.accountByIban?.get("IT1")).toBe("a");
+    expect(ctx.stopWords?.has("rossi")).toBe(true);
+    expect(matchContext(null, null)).toEqual({ accountByIban: undefined, stopWords: undefined, categoryOf: undefined });
+  });
+});
+
 describe("planSync window", () => {
   it("drops movements older than the requested day, even after the chosen one", async () => {
     // Already synced: the bank is asked from lastSyncedAt minus the overlap, but returns older ones too.
@@ -111,7 +179,7 @@ describe("syncBankAccount", () => {
       ["insert", "b"],
       ["skip", "c"],
     ]);
-    expect(counts).toEqual({ inserted: 1, reconciled: 1, review: 0, skipped: 1, from: "2026-10-19", fetched: 4, balances: 1, balanceTypes: ["CLBD"], pending: 0 });
+    expect(counts).toEqual({ inserted: 1, reconciled: 1, review: 0, skipped: 1, merged: 0, from: "2026-10-19", fetched: 4, balances: 1, balanceTypes: ["CLBD"], pending: 0 });
     expect(store.saveStatus).toHaveBeenCalledWith("ba1", { syncedAt: now, balance: { cents: 95000, date: "2026-11-18" }, available: null, pending: [], ledger: { offsetCents: 0, entries: [] }, error: null });
   });
 });

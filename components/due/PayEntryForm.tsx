@@ -7,6 +7,7 @@ import { FormMessage } from "@/components/common/FormMessage";
 import { FeeInput } from "@/components/payments/FeeInput";
 import { useFormAction } from "@/hooks/useFormAction";
 import { FEE_SOURCE_LABEL, feeSource } from "@/lib/domain/fees";
+import { BankMatchChoice, NEW_MOVEMENT } from "./BankMatchChoice";
 import type { DueView } from "./DueList";
 
 /** Inline confirmation of a deadline with the actual amount, date and (bonifico/CBill/transfer) fee. */
@@ -18,6 +19,10 @@ export function PayEntryForm({ entry, today, onClose }: {
   const [amount, setAmount] = useState<number | null>(Math.abs(entry.amountCents));
   const [fee, setFee] = useState<number | null>(entry.feeCents || null);
   const { state, pending, onSubmit, error } = useFormAction(markEntryPaid.bind(null, entry.key), onClose);
+  // Bank movements the server found for this payment: the first one is suggested.
+  const matches = state.bankMatches ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const bankRow = matches.length ? (picked && (picked === NEW_MOVEMENT || matches.some((m) => m.id === picked)) ? picked : matches[0].id) : null;
   // Only rule occurrences carry a fee (contributions are computed transfers).
   const source = entry.canConfirm ? feeSource(entry.kind, entry.paymentMethod) : null;
   return (
@@ -30,6 +35,7 @@ export function PayEntryForm({ entry, today, onClose }: {
     >
       <FormMessage state={state} />
       <input type="hidden" name="amountCents" value={amount ?? ""} />
+      {bankRow !== null && <input type="hidden" name="bankRow" value={bankRow} />}
       <div className="sm:col-span-2">
         <AmountInput label="Importo effettivo" kind={entry.amountCents >= 0 ? "income" : "expense"} valueCents={amount} onValueChange={setAmount} error={error("amountCents")} />
       </div>
@@ -39,9 +45,10 @@ export function PayEntryForm({ entry, today, onClose }: {
           Annulla
         </Button>
         <Button type="submit" loading={pending} disabled={!amount}>
-          Registra
+          {bankRow && bankRow !== NEW_MOVEMENT ? "Collega" : "Registra"}
         </Button>
       </div>
+      {matches.length > 0 && bankRow !== null && <BankMatchChoice options={matches} value={bankRow} onChange={setPicked} />}
       {source && (
         <div className="sm:col-span-2">
           <FeeInput valueCents={fee} onValueChange={setFee} hint={`${FEE_SOURCE_LABEL[source]}: le spese diventano un movimento separato`} error={error("feeCents")} />

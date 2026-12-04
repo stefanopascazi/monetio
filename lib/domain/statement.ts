@@ -3,6 +3,8 @@ import type { ISODate, Transaction } from "./types";
 
 export interface StatementRow extends Transaction {
   balanceAfterCents: number;
+  /** Rows a bank operation stands for (#144). */
+  bankItems?: Transaction[];
 }
 
 /** Stable chronological order: date, then id. */
@@ -11,7 +13,7 @@ export function sortChronological<T extends Pick<Transaction, "bookedOn" | "id">
 }
 
 /** Booked transactions with the running balance after each one, oldest first. */
-export function withRunningBalance(openingCents: number, txns: Transaction[]): StatementRow[] {
+export function withRunningBalance<T extends Transaction>(openingCents: number, txns: T[]): (T & StatementRow)[] {
   let balance = openingCents;
   return sortChronological(txns.filter((t) => t.status === "booked")).map((t) => {
     balance += t.amountCents;
@@ -23,7 +25,7 @@ export function withRunningBalance(openingCents: number, txns: Transaction[]): S
  * Running balance for a partial window (e.g. the latest N rows), anchored on the balance
  * after its newest row: the opening is derived by subtracting the window's rows.
  */
-export function withRunningBalanceToClosing(closingCents: number, txns: Transaction[]): StatementRow[] {
+export function withRunningBalanceToClosing<T extends Transaction>(closingCents: number, txns: T[]): (T & StatementRow)[] {
   const booked = txns.filter((t) => t.status === "booked");
   const opening = booked.reduce((s, t) => s - t.amountCents, closingCents);
   return withRunningBalance(opening, booked);

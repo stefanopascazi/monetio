@@ -110,7 +110,7 @@ describe("syncErrorMessage", () => {
     const { store, run } = setup([target({ syncSlots: 2 }), target({ bankAccountId: "ba2", uid: "u2" })], new Date("2026-11-18T11:05:00Z"));
     await run();
     expect(store.apply).toHaveBeenCalledTimes(1);
-    expect(store.apply).toHaveBeenCalledWith(expect.objectContaining({ bankAccountId: "ba2" }), expect.anything());
+    expect(store.apply).toHaveBeenCalledWith(expect.objectContaining({ bankAccountId: "ba2" }), expect.anything(), expect.anything(), expect.anything());
   });
 });
 

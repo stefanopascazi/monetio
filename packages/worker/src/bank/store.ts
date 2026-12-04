@@ -1,7 +1,11 @@
 import type { Sql } from "postgres";
 import { parseLedger } from "../../../../lib/banking/sync/execution.ts";
+import { normalizeIban } from "../../../../lib/banking/identifiers.ts";
+import { isVirtualId } from "../../../../lib/banking/reconcile/expectations.ts";
+import { loadVirtualCandidates, recordVirtuals } from "./expectations.ts";
 import { GENERIC_BANK_DESCRIPTION } from "../../../../lib/import/matches.ts";
 import type { Decision } from "../../../../lib/banking/sync/match.ts";
+import type { Merge } from "../../../../lib/banking/reconcile/rematch.ts";
 import type { SyncStore, SyncTarget } from "../../../../lib/banking/sync/run.ts";
 import { mapCategory } from "../../../../lib/data/mappers.ts";
 import type { ISODate } from "../../../../lib/domain/types.ts";
@@ -61,14 +65,19 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
     async loadExisting(accountId, from) {
       const [txns, reviews] = await Promise.all([
         sql`
-          select id, booked_on, amount_cents, description, coalesce(bank_ref, bank_batch_ref) as bank_ref, counterpart_account_id,
-                 (recurring_rule_id is not null or contribution_rule_id is not null) as from_rule
-          from transactions
-          where account_id = ${accountId} and booked_on >= ${from} and parent_transaction_id is null`,
+          select t.id, t.booked_on, t.amount_cents, t.description, coalesce(t.bank_ref, t.bank_batch_ref) as bank_ref, t.counterpart_account_id,
+                 (t.recurring_rule_id is not null or t.contribution_rule_id is not null) as from_rule, t.category_id,
+                 case when t.contribution_rule_id is not null then 'contribution' else r.schedule::text end as schedule
+          from transactions t
+          left join recurring_rules r on r.id = t.recurring_rule_id
+          where t.account_id = ${accountId} and t.booked_on >= ${from} and t.parent_transaction_id is null`,
         sql`select bank_ref from bank_sync_reviews where account_id = ${accountId}`,
       ]);
+      const target = await sql`select household_id from accounts where id = ${accountId}`;
+      const virtual = target.length ? await loadVirtualCandidates(sql, target[0].household_id, accountId, from) : [];
       return {
-        candidates: txns.map((t) => ({
+        candidates: [
+          ...txns.map((t) => ({
           id: t.id,
           bookedOn: iso(t.booked_on),
           amountCents: Number(t.amount_cents),
@@ -76,9 +85,70 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
           fromRule: t.from_rule,
           bankRef: t.bank_ref,
           counterpartId: t.counterpart_account_id,
-        })),
+          schedule: t.schedule ?? null,
+          categoryId: t.category_id,
+          })),
+          ...virtual,
+        ],
         reviewRefs: reviews.map((r) => r.bank_ref),
       };
+    },
+
+    async loadMatchContext(target) {
+      const [ibans, names, own] = await Promise.all([
+        sql`select id, iban from accounts where household_id = ${target.householdId} and id <> ${target.accountId} and iban is not null`,
+        sql`select display_name from household_members where household_id = ${target.householdId}`,
+        sql`select iban from accounts where id = ${target.accountId}`,
+      ]);
+      return {
+        ibans: ibans.map((r) => [normalizeIban(r.iban), r.id] as [string, string]),
+        names: names.map((r) => r.display_name),
+        ownIban: own[0]?.iban ? normalizeIban(own[0].iban) : null,
+      };
+    },
+
+    async loadLooseRows(accountId, from) {
+      const rows = await sql`
+        select id, bank_ref, booked_on, amount_cents, coalesce(bank_description, description) as text, bank_counterparty_iban, category_id
+        from transactions
+        where account_id = ${accountId} and source = 'bank' and bank_ref is not null and booked_on >= ${from}
+          and recurring_rule_id is null and contribution_rule_id is null and transfer_group_id is null and parent_transaction_id is null`;
+      // Items an older sync left in "Da rivedere" are re-evaluated too.
+      const reviews = await sql`
+        select id, bank_ref, booked_on, amount_cents, description from bank_sync_reviews
+        where account_id = ${accountId} and resolved_at is null and booked_on >= ${from}`;
+      return [
+        ...rows.map((r) => ({
+          id: r.id,
+          source: "row" as const,
+          movement: { ref: r.bank_ref, bookedOn: iso(r.booked_on), amountCents: Number(r.amount_cents), description: r.text, counterpartyIban: r.bank_counterparty_iban ?? null },
+          categoryId: r.category_id ?? null,
+        })),
+        ...reviews.map((r) => ({
+          id: r.id,
+          source: "review" as const,
+          movement: { ref: r.bank_ref, bookedOn: iso(r.booked_on), amountCents: Number(r.amount_cents), description: r.description, counterpartyIban: null },
+          categoryId: null,
+        })),
+      ];
+    },
+
+    async loadPairRows(target, from) {
+      const rows = await sql`
+        select id, account_id, coalesce(bank_booked_on, booked_on) as on, amount_cents, coalesce(bank_description, description) as text, bank_counterparty_iban
+        from transactions
+        where household_id = ${target.householdId} and account_id <> ${target.accountId}
+          and account_id in (select bank_fed_account_ids(${target.householdId}))
+          and source = 'bank' and kind in ('income', 'expense') and transfer_group_id is null and parent_transaction_id is null
+          and booked_on >= ${from}`;
+      return rows.map((r) => ({
+        id: r.id,
+        accountId: r.account_id,
+        bookedOn: iso(r.on),
+        amountCents: Number(r.amount_cents),
+        text: r.text,
+        iban: r.bank_counterparty_iban ?? null,
+      }));
     },
 
     async loadCategoryHints(target) {
@@ -105,34 +175,66 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
       return rows.map((r) => ({ bookedOn: iso(r.booked_on), amountCents: Number(r.amount_cents), description: r.description, categoryId: r.category_id }));
     },
 
-    async apply(target: SyncTarget, decisions: Decision[]) {
+    async apply(target: SyncTarget, decisions: Decision[], virtuals = {}, merges: Merge[] = []) {
       // All decisions of one account land together or not at all, recorded as one undoable batch (#88).
       await sql.begin(async (tx) => {
         const [{ id: batch }] = await tx`select open_bank_sync_batch(${target.bankAccountId}, 'worker') as id`;
         const counts = { inserted: 0, reconciled: 0, review: 0 };
+        const needsFed = [...decisions.filter((d) => d.type === "reconcile"), ...merges].some((d) => d.transactionIds.some(isVirtualId));
+        const bankFed = new Set<string>(needsFed ? (await tx`select bank_fed_account_ids(${target.householdId}) as id`).map((r) => String(r.id)) : []);
         for (const d of decisions) {
           const m = d.movement;
-          if (d.type === "insert") {
+          if (d.type === "insert" && d.pairWith) {
+            // Other leg of a transfer between own bank-fed accounts: both rows become one transfer.
+            const group = crypto.randomUUID();
             const rows = await tx`
-              insert into transactions (household_id, account_id, kind, status, source, amount_cents, booked_on, bank_booked_on, description, bank_ref, category_id, bank_sync_batch_id, inferred_from)
+              insert into transactions (household_id, account_id, counterpart_account_id, kind, status, source, amount_cents, booked_on, bank_booked_on, description, bank_ref,
+                                        bank_sync_batch_id, transfer_group_id, bank_description, bank_counterparty_iban)
+              values (${target.householdId}, ${target.accountId}, ${d.pairWith.accountId}, 'transfer', 'booked', 'bank', ${m.amountCents}, ${d.executedOn ?? m.bookedOn}, ${m.bookedOn},
+                      ${d.inferred?.description ?? m.description}, ${m.ref}, ${batch}, ${group}, ${m.description.slice(0, 300)}, ${m.counterpartyIban})
+              on conflict (account_id, bank_ref) where bank_ref is not null do nothing
+              returning id`;
+            if (rows.length) {
+              await tx`update transactions set kind = 'transfer', counterpart_account_id = ${target.accountId}, transfer_group_id = ${group}, category_id = null, updated_at = now()
+                       where id = ${d.pairWith.transactionId} and transfer_group_id is null`;
+            }
+            counts.inserted += rows.length;
+          } else if (d.type === "insert") {
+            const rows = await tx`
+              insert into transactions (household_id, account_id, kind, status, source, amount_cents, booked_on, bank_booked_on, description, bank_ref, category_id, bank_sync_batch_id, inferred_from,
+                                        bank_description, bank_counterparty_iban)
               values (${target.householdId}, ${target.accountId}, ${m.amountCents >= 0 ? "income" : "expense"}, 'booked', 'bank',
                       ${m.amountCents}, ${d.executedOn ?? m.bookedOn}, ${m.bookedOn}, ${d.inferred?.description ?? m.description}, ${m.ref}, ${d.categoryId ?? null}, ${batch},
-                      ${d.inferred?.count ?? null})
+                      ${d.inferred?.count ?? null}, ${m.description.slice(0, 300)}, ${m.counterpartyIban})
               on conflict (account_id, bank_ref) where bank_ref is not null do nothing
               returning id`;
             counts.inserted += rows.length;
           } else if (d.type === "reconcile") {
+            // Virtual due/contribution occurrences are recorded first, then reconciled like any row.
+            const ids = await recordVirtuals(tx, target, d.transactionIds, virtuals, bankFed, batch);
+            if (!ids) continue;
             // Shared with confirm_bank_sync: planned rows become booked, batches share the reference.
-            const [{ n }] = await tx`select reconcile_bank_rows(${target.accountId}, ${d.transactionIds}::uuid[], ${m.ref}, ${m.bookedOn}, ${batch}) as n`;
+            const [{ n }] = await tx`select reconcile_bank_rows(${target.accountId}, ${ids}::uuid[], ${m.ref}, ${m.bookedOn}, ${batch},
+                                                         ${m.amountCents}, ${m.description}, ${m.counterpartyIban}) as n`;
             if (Number(n) > 0) counts.reconciled++;
           } else if (d.type === "review") {
             const rows = await tx`
               insert into bank_sync_reviews (household_id, account_id, bank_ref, booked_on, amount_cents, description, reason, candidate_transaction_id, batch_id)
-              values (${target.householdId}, ${target.accountId}, ${m.ref}, ${m.bookedOn}, ${m.amountCents}, ${m.description}, ${d.reason}, ${d.candidateId}, ${batch})
+              values (${target.householdId}, ${target.accountId}, ${m.ref}, ${m.bookedOn}, ${m.amountCents}, ${m.description}, ${d.reason}, ${d.candidateId && !isVirtualId(d.candidateId) ? d.candidateId : null}, ${batch})
               on conflict (account_id, bank_ref) do nothing
               returning id`;
             counts.review += rows.length;
           }
+        }
+        // Stored bank rows merged into the expectations they pay (#144): undone with this batch.
+        for (const mg of merges) {
+          const ids = await recordVirtuals(tx, target, mg.transactionIds, virtuals, bankFed, batch);
+          if (!ids) continue;
+          const [{ n }] =
+            mg.source === "review"
+              ? await tx`select settle_bank_review(${mg.rowId}, ${ids}::uuid[], ${batch}) as n`
+              : await tx`select merge_bank_row(${target.accountId}, ${mg.rowId}, ${ids}::uuid[], ${batch}) as n`;
+          if (Number(n) > 0) counts.reconciled++;
         }
         await tx`select close_bank_sync_batch(${batch}, ${counts.inserted}, ${counts.reconciled}, ${counts.review})`;
       });

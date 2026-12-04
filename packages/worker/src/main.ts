@@ -9,6 +9,8 @@ import { createEnableBankingClient } from "../../../lib/banking/enable-banking/c
 import { openSecret } from "../../../lib/banking/secrets.ts";
 import type { ISODate } from "../../../lib/domain/types.ts";
 import { probeBankAccount } from "./bank/probe.ts";
+import { reconcileReport } from "./bank/report.ts";
+import { planRematch } from "../../../lib/banking/sync/run.ts";
 import { createPostgresBankSyncStore } from "./bank/store.ts";
 import { parseConfig } from "./config.ts";
 import { noopReporter } from "./errors/reporter.ts";
@@ -69,6 +71,31 @@ if (process.argv.includes("--bank-probe")) {
     const client = createEnableBankingClient({ appId: t.appId, privateKeyPem: openSecret(t.privateKeySealed, config.bankKeys, t.userId) });
     const result = await probeBankAccount(t.uid, client, new Date().toISOString().slice(0, 10) as ISODate);
     console.log(JSON.stringify({ bankAccount: t.bankAccountId, ...result }, null, 2));
+  }
+  await sql.end({ timeout: 5 });
+  process.exit(0);
+}
+
+// Read-only replay of the reconciliation engine on stored movements: --reconcile-report [YYYY-MM-DD]
+if (process.argv.includes("--reconcile-report")) {
+  const arg = process.argv[process.argv.indexOf("--reconcile-report") + 1];
+  const since = (arg && /^\d{4}-\d{2}-\d{2}$/.test(arg) ? arg : new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10)) as ISODate;
+  const store = createPostgresBankSyncStore(sql);
+  for (const line of await reconcileReport(sql, store, await store.listTargets(), since)) console.log(line);
+  await sql.end({ timeout: 5 });
+  process.exit(0);
+}
+
+// Re-matching of stored movements only, no bank call (#144): --rematch-only [--dry-run]
+if (process.argv.includes("--rematch-only")) {
+  const dry = process.argv.includes("--dry-run");
+  const store = createPostgresBankSyncStore(sql);
+  const today = new Date().toISOString().slice(0, 10) as ISODate;
+  for (const t of await store.listTargets()) {
+    const plan = await planRematch(t, store, today);
+    for (const mg of plan.merges) log("info", "rematch", { account: t.accountId, source: mg.source, bookedOn: mg.movement.bookedOn, amountCents: mg.movement.amountCents, expectations: mg.transactionIds.length, reasons: mg.reasons });
+    // An undoable sync batch, like the merges a normal sync makes.
+    if (!dry && plan.merges.length) await store.apply(t, [], plan.virtuals, plan.merges);
   }
   await sql.end({ timeout: 5 });
   process.exit(0);

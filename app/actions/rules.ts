@@ -8,6 +8,8 @@ import { getContext } from "@/lib/data/context";
 import { fetchFeeCategoryId } from "@/lib/data/fee-category";
 import { bookPassedOccurrences } from "@/lib/data/sync";
 import { entryTransaction, paymentRows } from "@/lib/data/rows";
+import { loadBankRowOptions } from "@/lib/data/bank-row-options";
+import { bankRowOptions, optionWindow } from "@/lib/banking/reconcile/manual";
 import { parseContributionForm } from "@/lib/forms/contribution";
 import { isISODate, isUUID, positiveCents } from "@/lib/forms/parse";
 import { feeFromForm } from "@/lib/forms/payment";
@@ -140,10 +142,37 @@ export async function markEntryPaid(key: string, prev: ActionState, fd: FormData
   if (feeCents === undefined) return failure("Controlla i campi evidenziati.", { feeCents: "Le spese devono essere maggiori di zero" });
   const signed = Math.sign(entry.amountCents || -1) * cents;
   const supabase = await createClient();
+  // The bank may already have brought this payment: ask once, then link or record as chosen (#144).
+  const choice = fd.get("bankRow");
+  if (choice === null) {
+    const dates = [entry.date, date];
+    const window = optionWindow(dates);
+    const accounts = [entry.accountId, entry.counterpartAccountId].filter((a): a is string => !!a);
+    const options = bankRowOptions(
+      { accountId: entry.accountId, counterpartAccountId: entry.counterpartAccountId, amountCents: signed, description: entry.description, categoryId: entry.categoryId, schedule: entry.source === "contribution" ? "contribution" : "due", dates },
+      await loadBankRowOptions(supabase, accounts, window.from, window.to),
+    );
+    if (options.length) return { ok: false, bankMatches: options };
+  }
+  const bankRow = typeof choice === "string" && isUUID(choice) ? choice : null;
   const feeCategoryId = feeCents ? await fetchFeeCategoryId(supabase, ctx.householdId) : null;
-  const payment = entryTransaction(entry, { householdId: ctx.householdId, userId: ctx.userId }, { amountCents: signed, bookedOn: date });
-  const { error } = await supabase.from("transactions").insert(paymentRows(payment, feeCents, { feeCategoryId }));
+  const payment = { ...entryTransaction(entry, { householdId: ctx.householdId, userId: ctx.userId }, { amountCents: signed, bookedOn: date }), id: crypto.randomUUID() };
+  const rows = paymentRows(payment, feeCents, { feeCategoryId });
+  const { error } = await supabase.from("transactions").insert(rows);
   if (error) return failure(dbErrorMessage(error));
+  if (bankRow) {
+    // The bank row's account side of the payment takes the bank movement's data and replaces it.
+    const { data: bank } = await supabase.from("transactions").select("account_id").eq("id", bankRow).maybeSingle();
+    const leg = rows.find((r) => r.account_id === bank?.account_id && r.parent_transaction_id == null);
+    const { error: linkError } = leg ? await supabase.rpc("link_bank_row", { p_row: bankRow, p_transaction: leg.id }) : { error: { code: "P0002" } };
+    if (linkError) {
+      // Keep the data as it was: no half-linked payment.
+      await supabase.from("transactions").delete().eq("id", payment.id);
+      return failure(linkError.code === "P0002" ? "Il movimento della banca non è più disponibile." : dbErrorMessage(linkError));
+    }
+    refresh();
+    return success(`${entry.description}: collegato al movimento della banca.`, prev);
+  }
   refresh();
   return success(`${entry.description}: registrato.`, prev);
 }

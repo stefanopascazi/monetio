@@ -35,6 +35,8 @@ export interface TxnView {
   /** Bank booking day when it differs from the day the movement was made (#133). */
   bankBookedOn?: string | null;
   balanceAfterCents?: number;
+  /** Bank operation (#144): the expectations this bank movement paid, shown inside it. */
+  bankItems?: TxnView[];
 }
 
 /** Why an inferred bank movement reads the way it does (#132). */
@@ -57,7 +59,7 @@ export function creatorName(createdBy: string | null, members: Pick<Member, "use
 }
 
 export function toTxnView(
-  t: Transaction & { balanceAfterCents?: number },
+  t: Transaction & { balanceAfterCents?: number; bankItems?: Transaction[] },
   accounts: Pick<Account, "id" | "name">[],
   categories: Category[],
   members: Pick<Member, "userId" | "displayName">[] = [],
@@ -78,7 +80,7 @@ export function toTxnView(
     counterpartName: t.counterpartAccountId ? (acc.get(t.counterpartAccountId) ?? HIDDEN_ACCOUNT) : null,
     categoryId: t.categoryId,
     categoryName: cat?.name ?? null,
-    categoryIcon: cat?.icon ?? (t.kind === "transfer" ? "arrow-left-right" : t.paymentMethod ? "landmark" : t.parentTransactionId ? "percent" : null),
+    categoryIcon: cat?.icon ?? (t.bankItems ? "landmark" : t.kind === "transfer" ? "arrow-left-right" : t.paymentMethod ? "landmark" : t.parentTransactionId ? "percent" : null),
     colorIndex: cat?.colorIndex ?? 3,
     source: t.source,
     recurring: !!(t.recurringRuleId || t.contributionRuleId),
@@ -91,6 +93,7 @@ export function toTxnView(
     inferredFrom: t.inferredFrom,
     bankBookedOn: t.bankBookedOn && t.bankBookedOn !== t.bookedOn ? t.bankBookedOn : null,
     balanceAfterCents: t.balanceAfterCents,
+    ...(t.bankItems ? { bankItems: t.bankItems.map((i) => toTxnView(i, accounts, categories, members)) } : {}),
   };
 }
 

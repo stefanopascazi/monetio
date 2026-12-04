@@ -28,7 +28,7 @@ describe("matchMovements", () => {
   });
 
   it("reconciles a rule booking with the same amount within 5 days", () => {
-    expect(matchMovements([mv({ bookedOn: "2026-11-14" })], [cand({})])).toEqual([
+    expect(matchMovements([mv({ bookedOn: "2026-11-14" })], [cand({})])).toMatchObject([
       { type: "reconcile", movement: mv({ bookedOn: "2026-11-14" }), transactionIds: ["t1"] },
     ]);
   });
@@ -79,7 +79,7 @@ describe("matchMovements", () => {
       cand({ id: "b", amountCents: -15000, counterpartId: "joint" }),
       cand({ id: "c", amountCents: -5000, counterpartId: "savings" }),
     ];
-    expect(matchMovements([mv({ amountCents: -35000 })], rules)[0]).toEqual({ type: "reconcile", movement: mv({ amountCents: -35000 }), transactionIds: ["a", "b"] });
+    expect(matchMovements([mv({ amountCents: -35000 })], rules)[0]).toMatchObject({ type: "reconcile", movement: mv({ amountCents: -35000 }), transactionIds: ["a", "b"] });
   });
 
   it("does not batch movements toward different accounts or outside the window", () => {

@@ -1,4 +1,5 @@
 import "server-only";
+import { groupBankOperations } from "../domain/bank-operations";
 import { addDays } from "../domain/dates";
 import { type StatementRow, withRunningBalanceToClosing } from "../domain/statement";
 import { takePage } from "./params";
@@ -17,7 +18,8 @@ export async function loadStatementRows(accountId: string, period: StatementPeri
     if (page.length === 0) return { rows: [], openingCents: null, hasMore };
     // Every row up to the newest date precedes the newest row, so this is the balance right after it.
     const closing = await balanceBefore(accountId, addDays(page[0].bookedOn, 1));
-    return { rows: withRunningBalanceToClosing(closing, page), openingCents: null, hasMore };
+    // Bank operations first (#144): the statement lists what the bank booked, with the same balance.
+    return { rows: withRunningBalanceToClosing(closing, groupBankOperations(page)), openingCents: null, hasMore };
   }
   const [txns, opening, closing] = await Promise.all([
     listTransactions({ accountId, from: period.from, to: period.to, status: "booked", limit }),
@@ -26,5 +28,5 @@ export async function loadStatementRows(accountId: string, period: StatementPeri
     balanceBefore(accountId, addDays(period.to, 1)),
   ]);
   const { page, hasMore } = takePage(txns, period.limit);
-  return { rows: withRunningBalanceToClosing(closing, page), openingCents: opening, hasMore };
+  return { rows: withRunningBalanceToClosing(closing, groupBankOperations(page)), openingCents: opening, hasMore };
 }
