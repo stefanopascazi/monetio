@@ -58,4 +58,9 @@ export type MatchContext = {
   categoryOf?: (movement: BankMovement) => string | null;
   /** Words never treated as evidence (household members' names). */
   stopWords?: ReadonlySet<string>;
+  /** Pairs a person said do not belong together (#146), as `rejectionKey(ref, candidateId)`. */
+  rejected?: ReadonlySet<string>;
 };
+
+/** Key of a rejected pair: bank reference and expectation id (transaction id, or `v:` agenda key). */
+export const rejectionKey = (ref: string, candidateId: string) => `${ref}\u0000${candidateId}`;

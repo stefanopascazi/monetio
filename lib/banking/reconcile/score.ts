@@ -4,7 +4,7 @@ import { normalizeDescription } from "../../import/dedup.ts";
 import type { ISODate } from "../../domain/types.ts";
 import type { BankMovement } from "../sync/normalize.ts";
 import { sharedTokens } from "./text.ts";
-import type { Candidate, MatchContext, MatchReason } from "./types.ts";
+import { type Candidate, type MatchContext, type MatchReason, rejectionKey } from "./types.ts";
 
 /** Days a rule booking may sit from the real bank date (weekends, value dates). */
 export const RULE_WINDOW_DAYS = 5;
@@ -57,8 +57,11 @@ function identityReasons(m: BankMovement, c: Candidate, ctx: MatchContext): Matc
 const BONUS: Partial<Record<MatchReason, number>> = { iban: 0.3, text: 0.2, category: 0.2 };
 
 /** The edge between a movement and a free candidate of the same sign, or null when nothing links them. */
+/** The pair may be considered at all: the IBAN does not exclude it and nobody rejected it. */
+export const pairAllowed = (m: BankMovement, c: Candidate, ctx: MatchContext) => ibanAllows(m, c, ctx) && !ctx.rejected?.has(rejectionKey(m.ref, c.id));
+
 export function scoreEdge(m: BankMovement, c: Candidate, ctx: MatchContext = {}): Edge | null {
-  if (Math.sign(c.amountCents) !== Math.sign(m.amountCents) || !ibanAllows(m, c, ctx)) return null;
+  if (Math.sign(c.amountCents) !== Math.sign(m.amountCents) || !pairAllowed(m, c, ctx)) return null;
   const gap = dayGap(c.bookedOn, m.bookedOn);
   const exactAmount = c.amountCents === m.amountCents;
   const window = c.fromRule ? RULE_WINDOW_DAYS : OTHER_WINDOW_DAYS;

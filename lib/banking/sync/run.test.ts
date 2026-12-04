@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TransactionResource } from "../enable-banking/types";
-import { countDecisions, matchContext, planRematch, planSync, type SyncStore, type SyncTarget, syncBankAccount, syncFloor, syncFrom } from "./run";
+import { countDecisions, enterReviews, matchContext, planRematch, planSync, type SyncStore, type SyncTarget, syncBankAccount, syncFloor, syncFrom } from "./run";
 
 const target: SyncTarget = {
   bankAccountId: "ba1",
@@ -131,6 +131,20 @@ describe("matchContext", () => {
     expect(ctx.accountByIban?.get("IT1")).toBe("a");
     expect(ctx.stopWords?.has("rossi")).toBe(true);
     expect(matchContext(null, null)).toEqual({ accountByIban: undefined, stopWords: undefined, categoryOf: undefined });
+  });
+
+  it("carries the rejected pairs (#146)", () => {
+    expect(matchContext({ ibans: [], names: [], rejected: ["k"] }, null).rejected?.has("k")).toBe(true);
+  });
+});
+
+describe("enterReviews", () => {
+  it("stores uncertain movements as new, leaving the other decisions alone (#146)", () => {
+    const m = { ref: "r", bookedOn: "2026-12-03", amountCents: -100, description: "x", counterpartyIban: null };
+    expect(enterReviews([{ type: "review", movement: m, reason: "ambiguous", candidateId: null }, { type: "skip", movement: m }])).toEqual([
+      { type: "insert", movement: m },
+      { type: "skip", movement: m },
+    ]);
   });
 });
 

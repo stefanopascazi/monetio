@@ -60,7 +60,8 @@ export type SyncStore = {
 
 /** `ibans`: [normalised IBAN, account id] of the household's accounts other than the synced one. */
 /** `ownIban`: IBAN of the synced account, evidence when the other leg names it. */
-export type MatchFacts = { ibans: [string, string][]; names: string[]; ownIban?: string | null };
+/** `rejected`: pairs a person rejected on the account (#146), as `rejectionKey` values. */
+export type MatchFacts = { ibans: [string, string][]; names: string[]; ownIban?: string | null; rejected?: string[] };
 
 /** Matcher context from the household facts and the account's learned category matches. */
 export function matchContext(facts: MatchFacts | null, hints: CategoryHints | null): MatchContext {
@@ -69,7 +70,16 @@ export function matchContext(facts: MatchFacts | null, hints: CategoryHints | nu
     accountByIban: facts ? new Map(facts.ibans) : undefined,
     stopWords: facts ? nameStopWords(facts.names) : undefined,
     categoryOf: matcher ? (m) => matcher(m.description, m.amountCents) : undefined,
+    rejected: facts?.rejected?.length ? new Set(facts.rejected) : undefined,
   };
+}
+
+/**
+ * Every bank movement enters the ledger (#146): the balance always equals the bank's. A movement the
+ * engine is unsure about is stored as new and proposed on the "Da abbinare" page instead of queued.
+ */
+export function enterReviews(decisions: Decision[]): Decision[] {
+  return decisions.map((d) => (d.type === "review" ? { type: "insert", movement: d.movement } : d));
 }
 
 export type BankBalance = { cents: number; date: ISODate | null };
@@ -161,10 +171,11 @@ export async function planSync(
   const ctx = matchContext(facts, hints);
   const matched = matchMovements(movements, candidates, reviewRefs, ctx);
   const merges = rematchLoose(loose, candidates, ctx, takenIds(matched));
-  const pairRows = matched.some((d) => d.type === "insert") && store.loadPairRows ? await store.loadPairRows(target, addDays(start, -PAIR_WINDOW_DAYS)) : [];
+  const entered = enterReviews(matched);
+  const pairRows = entered.some((d) => d.type === "insert") && store.loadPairRows ? await store.loadPairRows(target, addDays(start, -PAIR_WINDOW_DAYS)) : [];
   const paired = pairRows.length
-    ? pairTransfers(matched, pairRows, { accountId: target.accountId, accountIban: facts?.ownIban ?? null, accountByIban: facts ? new Map(facts.ibans) : undefined, names: facts ? nameStopWords(facts.names) : undefined })
-    : matched;
+    ? pairTransfers(entered, pairRows, { accountId: target.accountId, accountIban: facts?.ownIban ?? null, accountByIban: facts ? new Map(facts.ibans) : undefined, names: facts ? nameStopWords(facts.names) : undefined })
+    : entered;
   const categorised = hints ? withMatchedCategories(paired, hints) : paired;
   const amounts = genericAmounts(categorised);
   const history = hints && amounts.length && store.loadInferenceHistory ? await store.loadInferenceHistory(target.accountId, amounts, addDays(from, -INFER_HISTORY_DAYS)) : [];

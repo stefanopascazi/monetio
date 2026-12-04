@@ -3,7 +3,7 @@
 // 1. exact single matches, 2. exact cumulative payments, 3. close amounts, 4. possible duplicates.
 import { batchCombos, pickBatch } from "../sync/batch.ts";
 import type { BankMovement } from "../sync/normalize.ts";
-import { dayGap, type Edge, type EdgeTier, ibanAllows, RULE_WINDOW_DAYS, scoreEdge } from "./score.ts";
+import { dayGap, type Edge, type EdgeTier, pairAllowed, RULE_WINDOW_DAYS, scoreEdge } from "./score.ts";
 import type { Candidate, Decision, MatchContext, MatchReason } from "./types.ts";
 
 /** A close-amount match is applied alone only when it beats the runner-up by this much. */
@@ -61,7 +61,7 @@ export function matchMovements(movements: BankMovement[], candidates: Candidate[
   const byDate = [...pending].sort((a, b) => movements[a].bookedOn.localeCompare(movements[b].bookedOn) || movements[a].ref.localeCompare(movements[b].ref));
   for (const i of byDate) {
     const m = movements[i];
-    const items = open.filter((c) => !used.has(c.id) && c.fromRule && dayGap(c.bookedOn, m.bookedOn) <= RULE_WINDOW_DAYS && ibanAllows(m, c, ctx));
+    const items = open.filter((c) => !used.has(c.id) && c.fromRule && dayGap(c.bookedOn, m.bookedOn) <= RULE_WINDOW_DAYS && pairAllowed(m, c, ctx));
     const batch = pickBatch(batchCombos(m.amountCents, m.bookedOn, items));
     if (batch === "ambiguous") decide(i, { type: "review", movement: m, reason: "ambiguous", candidateId: null });
     else if (batch) {
