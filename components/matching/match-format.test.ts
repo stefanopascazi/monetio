@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { manualSummary } from "./match-format";
+import { manualSummary, rankExpectations } from "./match-format";
 
 const bank = (id: string, amountCents: number, bookedOn = "2026-12-03") => ({ id, ref: id, bookedOn, amountCents, description: "Bonifico", categoryId: null });
 const exp = (id: string, amountCents: number, description = id) => ({ id, bookedOn: "2026-12-03", amountCents, description, virtual: false });
@@ -25,5 +25,12 @@ describe("manualSummary", () => {
     const s = manualSummary([bank("2", 120000, "2026-12-04"), bank("1", 100000, "2026-12-02")], [exp("s", 220000, "Stipendio")]);
     expect(s.valid).toBe(true);
     expect(s.note).toContain("02/12/2026");
+  });
+});
+
+describe("rankExpectations", () => {
+  it("keeps the same sign, closest amount first", () => {
+    const out = rankExpectations(bank("1", -25000), [exp("far", -80000), exp("in", 25000), exp("near", -26950)]);
+    expect(out.map((e) => e.id)).toEqual(["near", "far"]);
   });
 });

@@ -44,3 +44,11 @@ export function manualSummary(rows: MatchBankRow[], expectations: MatchExpectati
   if (Math.sign(largest.amountCents + base.diffCents) !== Math.sign(largest.amountCents)) return { ...base, valid: false, note: "La differenza è troppo grande per questo abbinamento." };
   return { ...base, valid: true, note: `Fa fede la banca: ${largest.description} cambia della differenza.` };
 }
+
+/** Expectations a bank row may pay: same sign, closest amount first, then closest date. */
+export function rankExpectations(row: MatchBankRow, expectations: MatchExpectation[]): MatchExpectation[] {
+  const days = (d: string) => Math.abs(Date.parse(d) - Date.parse(row.bookedOn));
+  return expectations
+    .filter((e) => Math.sign(e.amountCents) === Math.sign(row.amountCents))
+    .sort((a, b) => Math.abs(a.amountCents - row.amountCents) - Math.abs(b.amountCents - row.amountCents) || days(a.bookedOn) - days(b.bookedOn) || a.id.localeCompare(b.id));
+}
