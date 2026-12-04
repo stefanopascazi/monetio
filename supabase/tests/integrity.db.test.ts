@@ -164,6 +164,8 @@ describe.skipIf(!sql)("integrity checks", () => {
     await withHousehold(async ({ tx }) => {
       const [{ id: user }] = await tx<{ id: string }[]>`select id from auth.users limit 1`;
       await tx`delete from admin_job_requests where job = 'integrity-check' and finished_at is null`;
+      // The local stack may hold a copy where this user is a sysadmin already (rolled back).
+      await tx`delete from sysadmins where user_id = ${user}`;
       const actAs = async () => {
         await tx`set local role authenticated`;
         await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: user, role: "authenticated" })}, true)`;
