@@ -23,6 +23,10 @@ const entry = (over: Partial<DueEntry>): DueEntry => ({
 });
 
 describe("virtualCandidates", () => {
+  it("gives estimate occurrences the estimate tolerance (#146)", () => {
+    expect(virtualCandidates([entry({ estimate: true })], "acc", "2026-12-01", "2026-12-10")[0].schedule).toBe("estimate");
+  });
+
   it("turns due entries of the account into rule candidates", () => {
     const [c] = virtualCandidates([entry({})], "acc", "2026-12-01", "2026-12-10");
     expect(c).toMatchObject({ id: "v:r:rule1|2026-12", amountCents: -80000, fromRule: true, bankRef: null, schedule: "due", categoryId: "cat" });

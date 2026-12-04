@@ -18,7 +18,21 @@ import { fetchBankFedAccounts } from "./sync";
 
 
 export type MatchBankRow = { id: string; ref: string; bookedOn: ISODate; amountCents: number; description: string; categoryId: string | null };
-export type MatchExpectation = { id: string; bookedOn: ISODate; amountCents: number; description: string; virtual: boolean };
+/**
+ * What a bank movement can stand for: a rule movement waiting for the bank (`planned`), a deadline,
+ * an estimate or a contribution not recorded yet, or a movement entered by hand (`manual`).
+ */
+export type ExpectationKind = "planned" | "due" | "estimate" | "contribution" | "manual";
+export type MatchExpectation = {
+  id: string;
+  bookedOn: ISODate;
+  amountCents: number;
+  description: string;
+  virtual: boolean;
+  kind: ExpectationKind;
+  /** Other account of a transfer, by name. */
+  counterpartName: string | null;
+};
 export type MatchProposal = { rowId: string; options: ProposalOption[] };
 export type AccountMatching = { accountId: string; accountName: string; rows: MatchBankRow[]; expectations: MatchExpectation[]; proposals: MatchProposal[] };
 export type AutoMatch = {
@@ -62,7 +76,12 @@ async function looseRows(supabase: Client, accountId: string, from: ISODate): Pr
   };
 }
 
-async function accountMatching(supabase: Client, target: SyncTarget, accountName: string, virtuals: Candidate[], today: ISODate): Promise<AccountMatching> {
+function expectationKind(c: Candidate): ExpectationKind {
+  if (c.entry) return c.entry.estimate ? "estimate" : c.entry.source === "contribution" ? "contribution" : "due";
+  return c.fromRule ? "planned" : "manual";
+}
+
+async function accountMatching(supabase: Client, target: SyncTarget, accountName: string, virtuals: Candidate[], today: ISODate, names: Map<string, string>): Promise<AccountMatching> {
   const store = createPreviewSyncStore(supabase);
   const from = addDays(today, -MATCH_WINDOW_DAYS);
   const [{ loose, rows }, { candidates }, facts, hints] = await Promise.all([
@@ -75,18 +94,26 @@ async function accountMatching(supabase: Client, target: SyncTarget, accountName
   const until = addDays(today, MATCH_AHEAD_DAYS);
   const open = [...candidates, ...virtuals].filter((c) => !c.bankRef && !looseIds.has(c.id) && c.bookedOn <= until);
   const proposals = buildProposals(loose, open, matchContext(facts, hints)).map((p) => ({ rowId: p.row.id, options: p.options }));
+  const view = (c: Candidate): MatchExpectation => ({
+    id: c.id,
+    bookedOn: c.bookedOn,
+    amountCents: c.amountCents,
+    description: c.description,
+    virtual: !!c.entry,
+    kind: expectationKind(c),
+    counterpartName: c.counterpartId ? (names.get(c.counterpartId) ?? null) : null,
+  });
   const expectations = open
     .filter((c) => c.fromRule)
-    .map((c) => ({ id: c.id, bookedOn: c.bookedOn, amountCents: c.amountCents, description: c.description, virtual: !!c.entry }))
+    .map(view)
     .sort((a, b) => a.bookedOn.localeCompare(b.bookedOn) || a.id.localeCompare(b.id));
   // Proposals may name manual rows (possible duplicates): they are listed with the expectations.
   const listed = new Set(expectations.map((e) => e.id));
   const byId = new Map(open.map((c) => [c.id, c]));
   for (const id of proposals.flatMap((p) => p.options.flatMap((o) => o.ids)))
     if (!listed.has(id) && byId.has(id)) {
-      const c = byId.get(id)!;
       listed.add(id);
-      expectations.push({ id, bookedOn: c.bookedOn, amountCents: c.amountCents, description: c.description, virtual: false });
+      expectations.push(view(byId.get(id)!));
     }
   return { accountId: target.accountId, accountName, rows, expectations, proposals };
 }
@@ -137,7 +164,7 @@ export const loadBankMatching = cache(async (): Promise<{ accounts: AccountMatch
       visible.map((a) => {
         // Only the household and account matter to the read side of the sync.
         const target = { householdId: ctx.householdId, accountId: a.id } as SyncTarget;
-        return accountMatching(supabase, target, a.name, virtualCandidates(agenda.due, a.id, from, until), today);
+        return accountMatching(supabase, target, a.name, virtualCandidates([...agenda.due, ...agenda.estimates], a.id, from, until), today, names);
       }),
     ),
     autoMatches(supabase, names),

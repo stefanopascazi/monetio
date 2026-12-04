@@ -1,5 +1,21 @@
 import type { MatchReason } from "@/lib/banking/reconcile/types";
-import type { MatchBankRow, MatchExpectation } from "@/lib/data/bank-matching";
+import type { ExpectationKind, MatchBankRow, MatchExpectation } from "@/lib/data/bank-matching";
+import { dateLabel } from "@/lib/domain/dates";
+
+/** What an expected movement is, in words. */
+export const KIND_LABEL: Record<ExpectationKind, string> = {
+  planned: "Previsto",
+  due: "Scadenza",
+  estimate: "Stima del mese",
+  contribution: "Quota",
+  manual: "Inserito a mano",
+};
+
+/** Second line of an expected movement: kind, transfer direction and date. */
+export function expectationMeta(e: MatchExpectation): string {
+  const transfer = e.counterpartName ? `giroconto ${e.amountCents >= 0 ? "da" : "verso"} ${e.counterpartName}` : null;
+  return [KIND_LABEL[e.kind], transfer, dateLabel(e.bookedOn)].filter(Boolean).join(" · ");
+}
 
 /** Evidence of a proposal, as chips. */
 export const REASON_LABEL: Record<MatchReason, string> = {
@@ -31,7 +47,7 @@ export function manualSummary(rows: MatchBankRow[], expectations: MatchExpectati
   const bankCents = rows.reduce((s, r) => s + r.amountCents, 0);
   const expectedCents = expectations.reduce((s, e) => s + e.amountCents, 0);
   const base = { bankCents, expectedCents, diffCents: bankCents - expectedCents };
-  if (!rows.length || !expectations.length) return { ...base, valid: false, note: "Scegli almeno un movimento della banca e un movimento previsto." };
+  if (!rows.length || !expectations.length) return { ...base, valid: false, note: "Spunta almeno un movimento atteso." };
   if (rows.length > 1 && expectations.length > 1) return { ...base, valid: false, note: "Più movimenti della banca vanno abbinati a un solo previsto." };
   const signs = new Set([...rows, ...expectations].map((x) => Math.sign(x.amountCents)));
   if (signs.size > 1) return { ...base, valid: false, note: "Entrate e uscite non si abbinano tra loro." };
@@ -42,7 +58,7 @@ export function manualSummary(rows: MatchBankRow[], expectations: MatchExpectati
   if (base.diffCents === 0) return { ...base, valid: true, note: "Gli importi coincidono." };
   const largest = [...expectations].sort((a, b) => Math.abs(b.amountCents) - Math.abs(a.amountCents) || a.id.localeCompare(b.id))[0];
   if (Math.sign(largest.amountCents + base.diffCents) !== Math.sign(largest.amountCents)) return { ...base, valid: false, note: "La differenza è troppo grande per questo abbinamento." };
-  return { ...base, valid: true, note: `Fa fede la banca: ${largest.description} cambia della differenza.` };
+  return { ...base, valid: true, note: `Fa fede la banca: la differenza va su ${largest.description}.` };
 }
 
 /** Expectations a bank row may pay: same sign, closest amount first, then closest date. */

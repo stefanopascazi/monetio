@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contribution, rule, txn } from "./fixtures";
-import { autoBookings, bookedOccurrences, contributionKey, dueEntries, horizonEnd, overrideMap, ruleKey, upcomingOccurrences } from "./schedule";
+import { autoBookings, bookedOccurrences, contributionKey, dueEntries, estimateEntries, horizonEnd, overrideMap, ruleKey, upcomingOccurrences } from "./schedule";
+import type { RecurringRule } from "./types";
 
 const today = "2026-11-05";
 
@@ -128,5 +129,20 @@ describe("occurrence overrides", () => {
     const overrides = overrideMap([{ ruleId: "luce", period: "2026-11", amountCents: -8740, dueDate: "2026-12-02", note: null }]);
     const [e] = dueEntries([luce], [], new Set(), today, () => 0, { lookbackDays: 0, horizonDays: 20, overrides });
     expect(e).toMatchObject({ date: "2026-12-02", occurrenceDate: "2026-11-15", amountCents: -8740, confirmed: true, key: ruleKey("luce", "2026-11-15") });
+  });
+});
+
+describe("estimateEntries (#146)", () => {
+  const est = (over: Partial<RecurringRule> = {}) => rule({ id: "est", schedule: "estimate", dayOfMonth: 2, ...over, amountCents: over.amountCents ?? -35000 });
+  it("lists this month's estimates not recorded yet, flagged as estimates", () => {
+    const [e] = estimateEntries([est()], new Set(), "2026-12-04");
+    expect(e).toMatchObject({ key: ruleKey("est", "2026-12-02"), date: "2026-12-02", amountCents: -35000, estimate: true, overdue: false });
+  });
+
+  it("skips recorded, closed and inactive estimates and other schedules", () => {
+    expect(estimateEntries([est()], new Set([ruleKey("est", "2026-12-02")]), "2026-12-04")).toEqual([]);
+    const closed = overrideMap([{ ruleId: "est", period: "2026-12", amountCents: 0, dueDate: "2026-12-02", note: null }]);
+    expect(estimateEntries([est()], new Set(), "2026-12-04", closed)).toEqual([]);
+    expect(estimateEntries([est({ active: false }), est({ schedule: "due" })], new Set(), "2026-12-04")).toEqual([]);
   });
 });

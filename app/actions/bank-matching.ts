@@ -27,11 +27,11 @@ export async function matchBankMovements(rowIds: string[], expectationIds: strin
   if (!bank) return failure("Il movimento della banca non è più disponibile.");
   const needsAgenda = expectationIds.some(isVirtualId);
   const [agenda, bankFed] = needsAgenda ? await Promise.all([loadAgenda(), fetchBankFedAccounts(supabase, ctx.householdId)]) : [null, new Set<string>()];
-  const recorded = await recordAgendaEntries(supabase, expectationIds, agenda?.due ?? [], { householdId: ctx.householdId, userId: ctx.userId }, String(bank.account_id), bankFed);
+  const recorded = await recordAgendaEntries(supabase, expectationIds, agenda ? [...agenda.due, ...agenda.estimates] : [], { householdId: ctx.householdId, userId: ctx.userId }, String(bank.account_id), bankFed);
   const undo = () => (recorded.inserted.length ? supabase.from("transactions").delete().in("id", recorded.inserted) : Promise.resolve());
   if (!recorded.ids) {
     await undo();
-    return failure("Una scadenza è già stata registrata: ricarica la pagina.");
+    return failure("Una scadenza o una stima è già stata registrata: ricarica la pagina.");
   }
   const { error } = await supabase.rpc("match_bank_rows", { p_rows: rowIds, p_ids: recorded.ids });
   if (error) {

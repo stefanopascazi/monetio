@@ -23,7 +23,7 @@ export function virtualCandidates(entries: DueEntry[], accountId: string, from: 
         fromRule: true,
         bankRef: null,
         counterpartId: ours ? e.counterpartAccountId : e.accountId,
-        schedule: e.source === "contribution" ? ("contribution" as const) : ("due" as const),
+        schedule: e.source === "contribution" ? ("contribution" as const) : e.estimate ? ("estimate" as const) : ("due" as const),
         estimated: e.estimated,
         categoryId: e.categoryId,
         entry: e,

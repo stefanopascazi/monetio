@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { manualSummary, rankExpectations } from "./match-format";
+import { expectationMeta, manualSummary, rankExpectations } from "./match-format";
 
 const bank = (id: string, amountCents: number, bookedOn = "2026-12-03") => ({ id, ref: id, bookedOn, amountCents, description: "Bonifico", categoryId: null });
-const exp = (id: string, amountCents: number, description = id) => ({ id, bookedOn: "2026-12-03", amountCents, description, virtual: false });
+const exp = (id: string, amountCents: number, description = id) => ({ id, bookedOn: "2026-12-03", amountCents, description, virtual: false, kind: "planned" as const, counterpartName: null });
 
 describe("manualSummary", () => {
   it("needs both sides and no N:M selection", () => {
@@ -32,5 +32,12 @@ describe("rankExpectations", () => {
   it("keeps the same sign, closest amount first", () => {
     const out = rankExpectations(bank("1", -25000), [exp("far", -80000), exp("in", 25000), exp("near", -26950)]);
     expect(out.map((e) => e.id)).toEqual(["near", "far"]);
+  });
+});
+
+describe("expectationMeta", () => {
+  it("says what it is, where the transfer comes from and when", () => {
+    expect(expectationMeta({ ...exp("e", 35000), kind: "estimate", counterpartName: "Conto Ste", bookedOn: "2026-12-02" })).toBe("Stima del mese · giroconto da Conto Ste · 2 dic 2026");
+    expect(expectationMeta({ ...exp("e", -999), kind: "planned" })).toBe("Previsto · 3 dic 2026");
   });
 });

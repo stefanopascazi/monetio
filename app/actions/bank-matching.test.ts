@@ -21,7 +21,7 @@ const entry = {
   paymentMethod: null,
   feeCents: 0,
 };
-vi.mock("@/lib/data/agenda", () => ({ loadAgenda: vi.fn(async () => ({ due: [entry] })) }));
+vi.mock("@/lib/data/agenda", () => ({ loadAgenda: vi.fn(async () => ({ due: [entry], estimates: [] })) }));
 vi.mock("@/lib/data/fee-category", () => ({ fetchFeeCategoryId: vi.fn(async () => null) }));
 vi.mock("@/lib/data/sync", () => ({ fetchBankFedAccounts: vi.fn(async () => new Set(["acc"])) }));
 
