@@ -91,3 +91,62 @@ describe.skipIf(!sql)("bank sync store inference history", () => {
     });
   });
 });
+
+describe.skipIf(!sql)("bank sync store reconciliation (#144)", () => {
+  /** A bank account linked to `acc` and a joint account without bank. */
+  async function linked(tx: TransactionSql, hh: string, acc: string) {
+    const [{ id: user }] = await tx<{ id: string }[]>`select id from auth.users limit 1`;
+    const [{ id: conn }] = await tx<{ id: string }[]>`
+      insert into bank_connections (user_id, household_id, aspsp_name, aspsp_country, session_id_sealed, valid_until)
+      values (${user}, ${hh}, 'Banca', 'IT', 'v1.a.b.c', now() + interval '1 day') returning id`;
+    const [{ id: ba }] = await tx<{ id: string }[]>`insert into bank_accounts (connection_id, uid, account_id, sync_confirmed_at) values (${conn}, ${acc}, ${acc}, now()) returning id`;
+    const [{ id: joint }] = await tx<{ id: string }[]>`insert into accounts (household_id, name) values (${hh}, 'Cointestato') returning id`;
+    const target = { bankAccountId: ba, uid: acc, userId: user, householdId: hh, accountId: acc, openingDate: "2026-01-01" as const, syncFrom: null, lastSyncedAt: null, connectionCreatedAt: new Date() };
+    return { joint, target };
+  }
+
+  it("records a due transfer occurrence paid by the bank and books it with the bank amount", async () => {
+    await withAccount(async (tx, { hh, acc }) => {
+      const { joint, target } = await linked(tx, hh, acc);
+      const today = new Date().toISOString().slice(0, 10);
+      await tx`insert into recurring_rules (household_id, account_id, counterpart_account_id, kind, description, amount_cents, schedule, day_of_month, start_date)
+        values (${hh}, ${acc}, ${joint}, 'transfer', 'Quota fissa', -80000, 'due', ${Number(today.slice(8, 10))}, ${today.slice(0, 8) + "01"})`;
+      const store = createPostgresBankSyncStore(tx as unknown as Sql);
+      const { candidates } = await store.loadExisting(acc, today as never);
+      const virtual = candidates.find((c) => c.id.startsWith("v:"));
+      expect(virtual).toMatchObject({ amountCents: -80000, counterpartId: joint, schedule: "due" });
+
+      const movement = { ref: "bank-1", bookedOn: today as never, amountCents: -80000, description: "Bonifico Quota fissa", counterpartyIban: null };
+      await store.apply(target, [{ type: "reconcile", movement, transactionIds: [virtual!.id] }], { [virtual!.id]: virtual!.entry! });
+      const legs = await tx`select account_id, status, amount_cents, bank_ref, bank_description from transactions where household_id = ${hh} and recurring_rule_id is not null order by amount_cents`;
+      expect(legs.map((l) => [l.account_id === acc, l.status, Number(l.amount_cents), l.bank_ref])).toEqual([
+        [true, "booked", -80000, "bank-1"],
+        [false, "booked", 80000, null],
+      ]);
+      expect(legs[0].bank_description).toBe("Bonifico Quota fissa");
+      // Recorded: no longer a virtual candidate.
+      expect((await store.loadExisting(acc, today as never)).candidates.some((c) => c.id.startsWith("v:"))).toBe(false);
+    });
+  });
+
+  it("gives a single reconciled planned transfer the bank amount on both legs", async () => {
+    await withAccount(async (tx, { hh, acc }) => {
+      const { joint, target } = await linked(tx, hh, acc);
+      const group = crypto.randomUUID();
+      const [{ id }] = await tx<{ id: string }[]>`
+        insert into transactions (household_id, account_id, counterpart_account_id, kind, status, source, amount_cents, booked_on, description, transfer_group_id)
+        values (${hh}, ${acc}, ${joint}, 'transfer', 'planned', 'rule', -20000, '2026-12-03', 'Risparmi', ${group}) returning id`;
+      await tx`insert into transactions (household_id, account_id, counterpart_account_id, kind, status, source, amount_cents, booked_on, description, transfer_group_id)
+        values (${hh}, ${joint}, ${acc}, 'transfer', 'planned', 'rule', 20000, '2026-12-03', 'Risparmi', ${group})`;
+      const store = createPostgresBankSyncStore(tx as unknown as Sql);
+      const movement = { ref: "bank-2", bookedOn: "2026-12-03" as const, amountCents: -25000, description: "Bonifico Risparmi", counterpartyIban: "IT00X" };
+      await store.apply(target, [{ type: "reconcile", movement, transactionIds: [id] }]);
+      const rows = await tx`select account_id, status, amount_cents, bank_counterparty_iban from transactions where transfer_group_id = ${group} order by amount_cents`;
+      expect(rows.map((r) => [Number(r.amount_cents), r.status])).toEqual([
+        [-25000, "booked"],
+        [25000, "booked"],
+      ]);
+      expect(rows[0].bank_counterparty_iban).toBe("IT00X");
+    });
+  });
+});

@@ -1,4 +1,5 @@
 // Shapes shared by the reconciliation engine and the bank sync.
+import type { DueEntry } from "../../domain/schedule.ts";
 import type { ISODate } from "../../domain/types.ts";
 import type { BankMovement } from "../sync/normalize.ts";
 
@@ -21,6 +22,8 @@ export type Candidate = {
   /** Amount still depends on spending not booked yet (contributions). */
   estimated?: boolean;
   categoryId?: string | null;
+  /** Agenda entry behind a virtual expectation (not recorded yet), see expectations.ts. */
+  entry?: DueEntry;
 };
 
 export type ReviewReason = "amount_differs" | "possible_duplicate" | "ambiguous";

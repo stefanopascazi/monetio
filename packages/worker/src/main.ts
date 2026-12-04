@@ -9,6 +9,7 @@ import { createEnableBankingClient } from "../../../lib/banking/enable-banking/c
 import { openSecret } from "../../../lib/banking/secrets.ts";
 import type { ISODate } from "../../../lib/domain/types.ts";
 import { probeBankAccount } from "./bank/probe.ts";
+import { reconcileReport } from "./bank/report.ts";
 import { createPostgresBankSyncStore } from "./bank/store.ts";
 import { parseConfig } from "./config.ts";
 import { noopReporter } from "./errors/reporter.ts";
@@ -70,6 +71,16 @@ if (process.argv.includes("--bank-probe")) {
     const result = await probeBankAccount(t.uid, client, new Date().toISOString().slice(0, 10) as ISODate);
     console.log(JSON.stringify({ bankAccount: t.bankAccountId, ...result }, null, 2));
   }
+  await sql.end({ timeout: 5 });
+  process.exit(0);
+}
+
+// Read-only replay of the reconciliation engine on stored movements: --reconcile-report [YYYY-MM-DD]
+if (process.argv.includes("--reconcile-report")) {
+  const arg = process.argv[process.argv.indexOf("--reconcile-report") + 1];
+  const since = (arg && /^\d{4}-\d{2}-\d{2}$/.test(arg) ? arg : new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10)) as ISODate;
+  const store = createPostgresBankSyncStore(sql);
+  for (const line of await reconcileReport(sql, store, await store.listTargets(), since)) console.log(line);
   await sql.end({ timeout: 5 });
   process.exit(0);
 }

@@ -1,6 +1,8 @@
 import type { Sql } from "postgres";
 import { parseLedger } from "../../../../lib/banking/sync/execution.ts";
 import { normalizeIban } from "../../../../lib/banking/identifiers.ts";
+import { isVirtualId } from "../../../../lib/banking/reconcile/expectations.ts";
+import { loadVirtualCandidates, recordVirtuals } from "./expectations.ts";
 import { GENERIC_BANK_DESCRIPTION } from "../../../../lib/import/matches.ts";
 import type { Decision } from "../../../../lib/banking/sync/match.ts";
 import type { SyncStore, SyncTarget } from "../../../../lib/banking/sync/run.ts";
@@ -70,8 +72,11 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
           where t.account_id = ${accountId} and t.booked_on >= ${from} and t.parent_transaction_id is null`,
         sql`select bank_ref from bank_sync_reviews where account_id = ${accountId}`,
       ]);
+      const target = await sql`select household_id from accounts where id = ${accountId}`;
+      const virtual = target.length ? await loadVirtualCandidates(sql, target[0].household_id, accountId, from) : [];
       return {
-        candidates: txns.map((t) => ({
+        candidates: [
+          ...txns.map((t) => ({
           id: t.id,
           bookedOn: iso(t.booked_on),
           amountCents: Number(t.amount_cents),
@@ -81,7 +86,9 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
           counterpartId: t.counterpart_account_id,
           schedule: t.schedule ?? null,
           categoryId: t.category_id,
-        })),
+          })),
+          ...virtual,
+        ],
         reviewRefs: reviews.map((r) => r.bank_ref),
       };
     },
@@ -121,11 +128,13 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
       return rows.map((r) => ({ bookedOn: iso(r.booked_on), amountCents: Number(r.amount_cents), description: r.description, categoryId: r.category_id }));
     },
 
-    async apply(target: SyncTarget, decisions: Decision[]) {
+    async apply(target: SyncTarget, decisions: Decision[], virtuals = {}) {
       // All decisions of one account land together or not at all, recorded as one undoable batch (#88).
       await sql.begin(async (tx) => {
         const [{ id: batch }] = await tx`select open_bank_sync_batch(${target.bankAccountId}, 'worker') as id`;
         const counts = { inserted: 0, reconciled: 0, review: 0 };
+        const needsFed = decisions.some((d) => d.type === "reconcile" && d.transactionIds.some(isVirtualId));
+        const bankFed = new Set<string>(needsFed ? (await tx`select bank_fed_account_ids(${target.householdId}) as id`).map((r) => String(r.id)) : []);
         for (const d of decisions) {
           const m = d.movement;
           if (d.type === "insert") {
@@ -139,14 +148,17 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
               returning id`;
             counts.inserted += rows.length;
           } else if (d.type === "reconcile") {
+            // Virtual due/contribution occurrences are recorded first, then reconciled like any row.
+            const ids = await recordVirtuals(tx, target, d.transactionIds, virtuals, bankFed);
+            if (!ids) continue;
             // Shared with confirm_bank_sync: planned rows become booked, batches share the reference.
-            const [{ n }] = await tx`select reconcile_bank_rows(${target.accountId}, ${d.transactionIds}::uuid[], ${m.ref}, ${m.bookedOn}, ${batch},
+            const [{ n }] = await tx`select reconcile_bank_rows(${target.accountId}, ${ids}::uuid[], ${m.ref}, ${m.bookedOn}, ${batch},
                                                          ${m.amountCents}, ${m.description}, ${m.counterpartyIban}) as n`;
             if (Number(n) > 0) counts.reconciled++;
           } else if (d.type === "review") {
             const rows = await tx`
               insert into bank_sync_reviews (household_id, account_id, bank_ref, booked_on, amount_cents, description, reason, candidate_transaction_id, batch_id)
-              values (${target.householdId}, ${target.accountId}, ${m.ref}, ${m.bookedOn}, ${m.amountCents}, ${m.description}, ${d.reason}, ${d.candidateId}, ${batch})
+              values (${target.householdId}, ${target.accountId}, ${m.ref}, ${m.bookedOn}, ${m.amountCents}, ${m.description}, ${d.reason}, ${d.candidateId && !isVirtualId(d.candidateId) ? d.candidateId : null}, ${batch})
               on conflict (account_id, bank_ref) do nothing
               returning id`;
             counts.review += rows.length;

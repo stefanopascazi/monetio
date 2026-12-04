@@ -5,7 +5,9 @@ import type { PendingItem } from "../../domain/pending.ts";
 import type { ISODate } from "../../domain/types.ts";
 import type { BalanceResource, TransactionResource } from "../enable-banking/types.ts";
 import { createMatcher } from "../../import/matches.ts";
+import { virtualEntries } from "../reconcile/expectations.ts";
 import { nameStopWords } from "../reconcile/text.ts";
+import type { DueEntry } from "../../domain/schedule.ts";
 import { type CategoryHints, withMatchedCategories } from "./categories.ts";
 import { assignExecutionDates, EMPTY_LEDGER, nextLedger, type PendingLedger } from "./execution.ts";
 import { genericAmounts, type HistoryMovement, INFER_HISTORY_DAYS, withInferredDetails } from "./infer.ts";
@@ -42,7 +44,8 @@ export type SyncStore = {
   loadCategoryHints?(target: SyncTarget): Promise<CategoryHints>;
   /** Categorised movements of the account with these amounts from a date, evidence for inference (#132). */
   loadInferenceHistory?(accountId: string, amounts: number[], from: ISODate): Promise<HistoryMovement[]>;
-  apply(target: SyncTarget, decisions: Decision[]): Promise<void>;
+  /** `virtuals`: agenda entries behind virtual candidates, recorded when reconciled (#144). */
+  apply(target: SyncTarget, decisions: Decision[], virtuals?: Record<string, DueEntry>): Promise<void>;
   /** MonetIO booked balance of the account, read after `apply`. */
   loadBookedBalance?(accountId: string): Promise<number>;
   saveStatus(bankAccountId: string, status: SyncStatus): Promise<void>;
@@ -112,6 +115,8 @@ export type SyncPlan = {
   pending: PendingItem[];
   /** Ledger left once the new movements took their execution dates. */
   ledger: PendingLedger;
+  /** Agenda entries behind the virtual candidates, by candidate id. */
+  virtuals: Record<string, DueEntry>;
   fetched: number;
   balances: number;
   /** Balance types offered by the bank, logged to tell booked from available ones. */
@@ -153,6 +158,7 @@ export async function planSync(
     available: available && { cents: available.cents, date: available.date },
     pending: normalizePending(items),
     ledger: dated.ledger,
+    virtuals: virtualEntries(candidates),
     fetched: items.length,
     balances: balances.length,
     balanceTypes: balances.map((b) => b.balance_type ?? "?"),
@@ -168,7 +174,7 @@ async function pendingGap(target: SyncTarget, plan: SyncPlan, store: SyncStore):
 
 export async function syncBankAccount(target: SyncTarget, client: SyncClient, store: SyncStore, now: Date): Promise<SyncResult> {
   const plan = await planSync(target, client, store);
-  await store.apply(target, plan.decisions);
+  await store.apply(target, plan.decisions, plan.virtuals);
   const ledger = nextLedger({ ledger: plan.ledger, pending: plan.pending, gapCents: await pendingGap(target, plan, store), today: todayISO(now) });
   await store.saveStatus(target.bankAccountId, { syncedAt: now, balance: plan.balance, available: plan.available, pending: plan.pending, ledger, error: null });
   return { ...countDecisions(plan.decisions), from: plan.from, fetched: plan.fetched, balances: plan.balances, balanceTypes: plan.balanceTypes, pending: plan.pending.length };
