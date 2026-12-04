@@ -191,7 +191,8 @@ export const loadBankMatching = cache(async (): Promise<{ accounts: AccountMatch
   return { accounts: perAccount, auto, count: perAccount.reduce((s, a) => s + a.proposals.length, 0) };
 });
 
-/** Number of bank movements with a proposal, for the navigation badge. */
-export async function countToMatch(): Promise<number> {
-  return (await loadBankMatching()).count;
+/** For the navigation: whether a bank link feeds any visible account, and the movements with a proposal. */
+export async function matchingStatus(): Promise<{ enabled: boolean; count: number }> {
+  const { accounts, count } = await loadBankMatching();
+  return { enabled: accounts.length > 0, count };
 }

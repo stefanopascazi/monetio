@@ -1,18 +1,19 @@
 import { unstable_rethrow } from "next/navigation";
-import { countToMatch } from "@/lib/data/bank-matching";
+import { matchingStatus } from "@/lib/data/bank-matching";
 import { AppNav } from "./AppNav";
 
-async function safeCount(): Promise<number> {
+async function safeStatus(): Promise<{ enabled: boolean; count: number }> {
   try {
-    return await countToMatch();
+    return await matchingStatus();
   } catch (e) {
     // Redirects and prerender bail-outs belong to Next; a failing count never takes the nav down.
     unstable_rethrow(e);
-    return 0;
+    return { enabled: false, count: 0 };
   }
 }
 
-/** Nav with its server counts. */
+/** Nav with its server data: "Abbina" only with a bank link (#146), with its count. */
 export async function AppNavSection() {
-  return <AppNav badges={{ abbina: await safeCount() }} />;
+  const { enabled, count } = await safeStatus();
+  return <AppNav badges={{ abbina: count }} hidden={enabled ? [] : ["abbina"]} />;
 }

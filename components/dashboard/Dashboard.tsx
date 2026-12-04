@@ -1,15 +1,16 @@
+import { Suspense } from "react";
 import { StreamBlock } from "@/components/common/StreamBlock";
-import { AccountsSection } from "./sections/AccountsSection";
 import { BalanceHero } from "./sections/BalanceHero";
 import { CashflowCard } from "./sections/CashflowCard";
 import { CategoryCard } from "./sections/CategoryCard";
 import { MonthStats } from "./sections/MonthStats";
 import { ProjectionCard } from "./sections/ProjectionCard";
 import { RecentTransactions } from "./sections/RecentTransactions";
-import { UpcomingDue } from "./sections/UpcomingDue";
+import { ToMatchCard } from "./sections/ToMatchCard";
 
 /**
  * Balance and recent movements show without waiting for the slower agenda and projection.
+ * Bank movements the sync could not match on its own follow the balance (#147).
  * Shared reads are deduplicated per request (React cache).
  */
 export function Dashboard() {
@@ -24,13 +25,10 @@ export function Dashboard() {
         </StreamBlock>
       </section>
 
-      <StreamBlock height={140}>
-        <AccountsSection />
-      </StreamBlock>
-
-      <StreamBlock height={280}>
-        <UpcomingDue />
-      </StreamBlock>
+      {/* Only with a bank link, and only when the sync left something to a person. */}
+      <Suspense fallback={null}>
+        <ToMatchCard />
+      </Suspense>
 
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <StreamBlock height={320}>

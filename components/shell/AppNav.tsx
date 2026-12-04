@@ -23,18 +23,28 @@ function NextLink({ href, ...rest }: LinkLikeProps) {
   return <Link href={href} {...rest} />;
 }
 
-function Nav({ activeId, badges = {} }: { activeId: string; badges?: NavBadges }) {
+/** Sections shown only when the household uses them (bank matching). */
+const OPTIONAL = new Set(["abbina"]);
+
+function Nav({ activeId, badges = {}, hidden = [...OPTIONAL] }: { activeId: string; badges?: NavBadges; hidden?: string[] }) {
+  const shown = (e: NavEntry) => !hidden.includes(e.id);
   return (
-    <BottomNav aria-label="Navigazione principale" linkAs={NextLink} activeId={activeId} items={NAV_ENTRIES.map(withIcon(badges))} moreItems={MORE_ENTRIES.map(withIcon(badges))} />
+    <BottomNav
+      aria-label="Navigazione principale"
+      linkAs={NextLink}
+      activeId={activeId}
+      items={NAV_ENTRIES.filter(shown).map(withIcon(badges))}
+      moreItems={MORE_ENTRIES.filter(shown).map(withIcon(badges))}
+    />
   );
 }
 
 /** Bottom bar on phones (secondary sections behind the drag handle), rail on wide screens. Render inside Suspense. */
-export function AppNav({ badges }: { badges?: NavBadges }) {
-  return <Nav activeId={activeNavId(usePathname())} badges={badges} />;
+export function AppNav({ badges, hidden }: { badges?: NavBadges; hidden?: string[] }) {
+  return <Nav activeId={activeNavId(usePathname())} badges={badges} hidden={hidden} />;
 }
 
-/** Same nav without an active item, used as the prerendered Suspense fallback. */
+/** Same nav without an active item and without optional sections, used as the prerendered Suspense fallback. */
 export function AppNavFallback() {
   return <Nav activeId="" />;
 }
