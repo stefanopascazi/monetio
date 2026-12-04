@@ -13,6 +13,7 @@ describe("AutoMatchList (#146)", () => {
   it("undoes an automatic match after confirming", async () => {
     render(<ToastProvider><AutoMatchList matches={[match]} /></ToastProvider>);
     expect(screen.getByText(/abbinato a Stipendio/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Aggiungi un movimento atteso" })).toHaveAttribute("href", "/da-abbinare?conto=acc&operazione=b1");
     await userEvent.click(screen.getByRole("button", { name: "Annulla" }));
     await userEvent.click(screen.getByRole("button", { name: "Annulla abbinamento" }));
     expect(undo).toHaveBeenCalledWith("acc", "b1");

@@ -37,6 +37,8 @@ export interface TxnView {
   balanceAfterCents?: number;
   /** Bank operation (#144): the expectations this bank movement paid, shown inside it. */
   bankItems?: TxnView[];
+  /** Bank reference of the operation, to add expectations to it (#146). */
+  bankOperationRef?: string | null;
 }
 
 /** Why an inferred bank movement reads the way it does (#132). */
@@ -93,7 +95,7 @@ export function toTxnView(
     inferredFrom: t.inferredFrom,
     bankBookedOn: t.bankBookedOn && t.bankBookedOn !== t.bookedOn ? t.bankBookedOn : null,
     balanceAfterCents: t.balanceAfterCents,
-    ...(t.bankItems ? { bankItems: t.bankItems.map((i) => toTxnView(i, accounts, categories, members)) } : {}),
+    ...(t.bankItems ? { bankItems: t.bankItems.map((i) => toTxnView(i, accounts, categories, members)), bankOperationRef: t.bankBatchRef ?? t.bankRef ?? null } : {}),
   };
 }
 

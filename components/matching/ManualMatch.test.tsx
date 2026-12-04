@@ -20,7 +20,7 @@ describe("ManualMatch (#146)", () => {
     expect(screen.getByText(/la differenza va su Quota fissa/)).toBeInTheDocument();
     expect(screen.getByText(/Quota · giroconto verso Cointestato/)).toBeInTheDocument();
     await userEvent.click(button);
-    expect(match).toHaveBeenCalledWith(["row1"], ["fixed", "v:c:share|2026-12"]);
+    expect(match).toHaveBeenCalledWith(["row1"], ["fixed", "v:c:share|2026-12"], []);
     expect(await screen.findByRole("button", { name: /Bonifico cointestato/ })).toHaveAttribute("aria-expanded", "false");
   });
 

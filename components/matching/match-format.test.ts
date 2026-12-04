@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { expectationMeta, manualSummary, rankExpectations } from "./match-format";
+import { expectationMeta, extendSummary, manualSummary, rankExpectations } from "./match-format";
 
 const bank = (id: string, amountCents: number, bookedOn = "2026-12-03") => ({ id, ref: id, bookedOn, amountCents, description: "Bonifico", categoryId: null });
 const exp = (id: string, amountCents: number, description = id) => ({ id, bookedOn: "2026-12-03", amountCents, description, virtual: false, kind: "planned" as const, counterpartName: null });
@@ -39,5 +39,20 @@ describe("expectationMeta", () => {
   it("says what it is, where the transfer comes from and when", () => {
     expect(expectationMeta({ ...exp("e", 35000), kind: "estimate", counterpartName: "Conto Ste", bookedOn: "2026-12-02" })).toBe("Stima del mese · giroconto da Conto Ste · 2 dic 2026");
     expect(expectationMeta({ ...exp("e", -999), kind: "planned" })).toBe("Previsto · 3 dic 2026");
+  });
+});
+
+describe("extendSummary", () => {
+  const current = [{ id: "est", description: "Trasferimento", amountCents: 55000 }];
+  it("keeps the bank amount and takes the new share from the largest matched expectation", () => {
+    const s = extendSummary(current, [exp("sav", 5000)]);
+    expect(s).toMatchObject({ valid: true, bankCents: 55000, expectedCents: 60000, diffCents: -5000 });
+    expect(s.note).toMatch(/Trasferimento scende a 500,00/);
+  });
+
+  it("refuses nothing picked, opposite signs and shares larger than the largest expectation", () => {
+    expect(extendSummary(current, []).valid).toBe(false);
+    expect(extendSummary(current, [exp("x", -100)]).valid).toBe(false);
+    expect(extendSummary(current, [exp("x", 60000)]).valid).toBe(false);
   });
 });

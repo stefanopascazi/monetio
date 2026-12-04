@@ -118,6 +118,23 @@ async function accountMatching(supabase: Client, target: SyncTarget, accountName
   return { accountId: target.accountId, accountName, rows, expectations, proposals };
 }
 
+type OperationRow = { id: string; description: string; amount_cents: number | string; booked_on: string; bank_booked_on: string | null; bank_description: string | null };
+const OPERATION_COLUMNS = "id, description, amount_cents, booked_on, bank_booked_on, bank_description";
+
+/** A matched bank operation from its expectation rows: the bank's text and total, the rows inside. */
+function operation(accountId: string, accountName: string, ref: string, rows: OperationRow[]): Omit<AutoMatch, "matchedAt"> {
+  const first = rows[0];
+  return {
+    accountId,
+    accountName,
+    ref,
+    bookedOn: (first?.bank_booked_on ?? first?.booked_on) as ISODate,
+    description: rows.find((t) => t.bank_description)?.bank_description ?? first?.description ?? "Operazione bancaria",
+    amountCents: rows.reduce((s, t) => s + Number(t.amount_cents), 0),
+    items: rows.map((t) => ({ id: String(t.id), description: t.description, amountCents: Number(t.amount_cents) })),
+  };
+}
+
 async function autoMatches(supabase: Client, names: Map<string, string>): Promise<AutoMatch[]> {
   const since = new Date(Date.now() - AUTO_MATCH_DAYS * 86_400_000).toISOString();
   const { data, error } = await supabase.rpc("recent_auto_matches", { p_since: since });
@@ -125,26 +142,28 @@ async function autoMatches(supabase: Client, names: Map<string, string>): Promis
   const groups = (data ?? []) as { account_id: string; bank_ref: string; matched_at: string; transaction_ids: string[] }[];
   if (!groups.length) return [];
   const ids = groups.flatMap((g) => g.transaction_ids);
-  const { data: txns, error: e2 } = await supabase.from("transactions").select("id, description, amount_cents, booked_on, bank_booked_on, bank_description").in("id", ids);
+  const { data: txns, error: e2 } = await supabase.from("transactions").select(OPERATION_COLUMNS).in("id", ids);
   if (e2) throw e2;
-  const byId = new Map((txns ?? []).map((t) => [String(t.id), t]));
+  const byId = new Map(((txns ?? []) as OperationRow[]).map((t) => [String(t.id), t]));
   return groups
-    .map((g) => {
-      const items = g.transaction_ids.map((id) => byId.get(id)).filter((t) => !!t);
-      const first = items[0];
-      return {
-        accountId: g.account_id,
-        accountName: names.get(g.account_id) ?? "Conto",
-        ref: g.bank_ref,
-        matchedAt: g.matched_at,
-        bookedOn: (first?.bank_booked_on ?? first?.booked_on) as ISODate,
-        description: items.find((t) => t.bank_description)?.bank_description ?? first?.description ?? "Operazione bancaria",
-        amountCents: items.reduce((s, t) => s + Number(t.amount_cents), 0),
-        items: items.map((t) => ({ id: String(t.id), description: t.description, amountCents: Number(t.amount_cents) })),
-      };
-    })
+    .map((g) => ({
+      ...operation(g.account_id, names.get(g.account_id) ?? "Conto", g.bank_ref, g.transaction_ids.map((id) => byId.get(id)).filter((t) => !!t)),
+      matchedAt: g.matched_at,
+    }))
     .filter((m) => m.items.length > 0)
     .sort((a, b) => b.matchedAt.localeCompare(a.matchedAt));
+}
+
+/** A bank operation already matched on a visible account (RLS), to add expectations to it; null when gone. */
+export async function loadBankOperation(accountId: string, ref: string): Promise<Omit<AutoMatch, "matchedAt"> | null> {
+  const supabase = await createClient();
+  // Two plain filters: a bank reference may hold characters PostgREST's or() would misread.
+  const query = (column: "bank_ref" | "bank_batch_ref") => supabase.from("transactions").select(OPERATION_COLUMNS).eq("account_id", accountId).neq("source", "bank").eq(column, ref);
+  const [single, batch, accounts] = await Promise.all([query("bank_ref"), query("bank_batch_ref"), listAccounts()]);
+  if (single.error) throw single.error;
+  if (batch.error) throw batch.error;
+  const rows = [...(single.data ?? []), ...(batch.data ?? [])] as OperationRow[];
+  return rows.length ? operation(accountId, accounts.find((a) => a.id === accountId)?.name ?? "Conto", ref, rows) : null;
 }
 
 /** Everything "Da abbinare" shows, for the bank-fed accounts the person sees (RLS). */

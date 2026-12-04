@@ -28,6 +28,15 @@ describe("ProposalList (#146)", () => {
     expect(reject).toHaveBeenCalledWith("row1", ["fixed", "v:c:share|2026-12"]);
   });
 
+  it("edits a proposal: what is taken out is learned as not this one (#146)", async () => {
+    renderList();
+    await userEvent.click(screen.getByRole("button", { name: "Modifica" }));
+    expect(screen.getByRole("checkbox", { name: /Quota fissa/ })).toBeChecked();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Quota spesa/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Abbina" }));
+    expect(match).toHaveBeenLastCalledWith(["row1"], ["fixed"], ["v:c:share|2026-12"]);
+  });
+
   it("says when everything is matched", () => {
     renderList([matchingAccount({ proposals: [] })]);
     expect(screen.getByText("Tutto abbinato")).toBeInTheDocument();

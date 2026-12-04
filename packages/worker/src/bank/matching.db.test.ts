@@ -124,7 +124,8 @@ describe.skipIf(!sql)("automatic matches undo (#146)", () => {
       const movement = { ref: "b-r", bookedOn: "2026-12-04" as const, amountCents: -25000, description: "Bonifico Risparmi", counterpartyIban: null };
       await createPostgresBankSyncStore(tx as unknown as Sql).apply(f.target, [{ type: "reconcile", movement, transactionIds: [exp] }]);
       await signIn(tx, f.user);
-      const listed = await tx`select account_id, bank_ref, transaction_ids from recent_auto_matches(now() - interval '7 days')`;
+      // Scoped to the test account: the signed-in test user may see other households on the local stack.
+      const listed = await tx`select account_id, bank_ref, transaction_ids from recent_auto_matches(now() - interval '7 days') where account_id = ${f.acc}`;
       expect(listed.map((r) => [r.account_id, r.bank_ref, r.transaction_ids])).toEqual([[f.acc, "b-r", [exp]]]);
 
       await tx`select unmatch_bank(${f.acc}, 'b-r')`;
@@ -135,7 +136,7 @@ describe.skipIf(!sql)("automatic matches undo (#146)", () => {
       ]);
       const [rej] = await tx`select bank_ref, expectation from bank_match_rejections where account_id = ${f.acc}`;
       expect([rej.bank_ref, rej.expectation]).toEqual(["b-r", exp]);
-      expect(await tx`select 1 from recent_auto_matches(now() - interval '7 days')`).toHaveLength(0);
+      expect(await tx`select 1 from recent_auto_matches(now() - interval '7 days') where account_id = ${f.acc}`).toHaveLength(0);
     });
   });
 
@@ -159,6 +160,33 @@ describe.skipIf(!sql)("automatic matches undo (#146)", () => {
       const [rej] = await tx`select expectation from bank_match_rejections where account_id = ${f.acc}`;
       expect(rej.expectation).toBe(virtual.id);
       expect(virtual.id).toBe(`v:r:${rule}|${today.slice(0, 7)}`);
+    });
+  });
+});
+
+describe.skipIf(!sql)("extend_bank_match (#146)", () => {
+  it("adds an expectation to a matched movement, the largest giving up its share, and undo restores both", async () => {
+    await withBankAccount(async (tx, f) => {
+      const estimate = await planned(tx, f, 35000, "Trasferimento");
+      const savings = await planned(tx, f, 5000, "Risparmio");
+      const movement = { ref: "b-x", bookedOn: "2026-12-04" as const, amountCents: 55000, description: "Ricarica conto", counterpartyIban: null };
+      await createPostgresBankSyncStore(tx as unknown as Sql).apply(f.target, [{ type: "reconcile", movement, transactionIds: [estimate] }]);
+      await signIn(tx, f.user);
+      await tx`select extend_bank_match(${f.acc}, 'b-x', ${[savings]}::uuid[])`;
+      const rows = await tx`select id, amount_cents, bank_ref, bank_batch_ref, status from transactions where household_id = ${f.hh} order by amount_cents desc`;
+      expect(rows.map((r) => [r.id, Number(r.amount_cents), r.bank_ref, r.bank_batch_ref, r.status])).toEqual([
+        [estimate, 50000, null, "b-x", "booked"],
+        [savings, 5000, null, "b-x", "booked"],
+      ]);
+      await expect(tx.savepoint((sp) => sp`select extend_bank_match(${f.acc}, 'b-x', ${[savings]}::uuid[])`)).rejects.toThrow("expectation not available");
+
+      await tx`select unmatch_bank(${f.acc}, 'b-x')`;
+      const back = await tx`select source, status, amount_cents, bank_ref from transactions where household_id = ${f.hh} order by amount_cents desc`;
+      expect(back.map((r) => [r.source, r.status, Number(r.amount_cents), r.bank_ref])).toEqual([
+        ["bank", "booked", 55000, "b-x"],
+        ["rule", "planned", 35000, null],
+        ["rule", "planned", 5000, null],
+      ]);
     });
   });
 });

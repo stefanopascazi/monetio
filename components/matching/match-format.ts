@@ -1,5 +1,6 @@
 import type { MatchReason } from "@/lib/banking/reconcile/types";
 import type { ExpectationKind, MatchBankRow, MatchExpectation } from "@/lib/data/bank-matching";
+import { formatMoney } from "@monetio/ui";
 import { dateLabel } from "@/lib/domain/dates";
 
 /** What an expected movement is, in words. */
@@ -67,4 +68,23 @@ export function rankExpectations(row: MatchBankRow, expectations: MatchExpectati
   return expectations
     .filter((e) => Math.sign(e.amountCents) === Math.sign(row.amountCents))
     .sort((a, b) => Math.abs(a.amountCents - row.amountCents) - Math.abs(b.amountCents - row.amountCents) || days(a.bookedOn) - days(b.bookedOn) || a.id.localeCompare(b.id));
+}
+
+/** Expectation already in a matched operation. */
+export type MatchedItem = { id: string; description: string; amountCents: number };
+
+/**
+ * Live summary of expectations added to a matched operation: the bank amount stays, the largest
+ * expectation already in it gives up what the new ones take.
+ */
+export function extendSummary(current: MatchedItem[], added: MatchExpectation[]): ManualSummary {
+  const bankCents = current.reduce((s, i) => s + i.amountCents, 0);
+  const addedCents = added.reduce((s, e) => s + e.amountCents, 0);
+  const base = { bankCents, expectedCents: bankCents + addedCents, diffCents: -addedCents };
+  if (!added.length) return { ...base, valid: false, note: "Spunta almeno un movimento atteso da aggiungere." };
+  if (added.some((e) => Math.sign(e.amountCents) !== Math.sign(bankCents))) return { ...base, valid: false, note: "Entrate e uscite non si abbinano tra loro." };
+  const largest = [...current].sort((a, b) => Math.abs(b.amountCents) - Math.abs(a.amountCents) || a.id.localeCompare(b.id))[0];
+  const left = largest.amountCents - addedCents;
+  if (Math.sign(left) !== Math.sign(largest.amountCents)) return { ...base, valid: false, note: "La differenza è troppo grande per questo abbinamento." };
+  return { ...base, valid: true, note: `Fa fede la banca: ${largest.description} scende a ${formatMoney(Math.abs(left))}.` };
 }

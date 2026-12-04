@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { Amount, Card, InlineConfirm } from "@monetio/ui";
 import { undoAutoMatch } from "@/app/actions/bank-matching";
 import { useToastAction } from "@/hooks/useToastAction";
 import type { AutoMatch } from "@/lib/data/bank-matching";
 import { AUTO_MATCH_DAYS } from "@/lib/data/bank-matching-config";
 import { dateLabel } from "@/lib/domain/dates";
+import { extendHref } from "./match-links";
 
 /** What the sync matched on its own lately, each undoable (#146). Hidden when there is nothing. */
 export function AutoMatchList({ matches }: { matches: AutoMatch[] }) {
@@ -25,6 +27,9 @@ export function AutoMatchList({ matches }: { matches: AutoMatch[] }) {
               </div>
               <Amount cents={m.amountCents} showSign />
             </div>
+            <Link href={extendHref(m.accountId, m.ref)} scroll={false} className="self-start text-sm font-semibold text-brand-ink">
+              Aggiungi un movimento atteso
+            </Link>
             <InlineConfirm
               triggerLabel="Annulla"
               message="Il movimento della banca torna da solo, i previsti come prima."
