@@ -27,6 +27,7 @@ export function virtualCandidates(entries: DueEntry[], accountId: string, from: 
         estimated: e.estimated,
         categoryId: e.categoryId,
         entry: e,
+        ruleRef: `${e.source === "rule" ? "r" : "c"}:${e.ruleId}`,
       };
     });
 }

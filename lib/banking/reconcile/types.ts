@@ -2,6 +2,7 @@
 import type { DueEntry } from "../../domain/schedule.ts";
 import type { ISODate } from "../../domain/types.ts";
 import type { BankMovement } from "../sync/normalize.ts";
+import type { RuleProfile } from "./profiles.ts";
 
 /** How an expectation came to be: drives how far its amount may be from the bank's. */
 export type ExpectationSchedule = "auto" | "due" | "estimate" | "contribution";
@@ -24,12 +25,14 @@ export type Candidate = {
   categoryId?: string | null;
   /** Agenda entry behind a virtual expectation (not recorded yet), see expectations.ts. */
   entry?: DueEntry;
+  /** Rule behind it (`r:`/`c:` + id), to look up its learned profile (#145). */
+  ruleRef?: string | null;
 };
 
 export type ReviewReason = "amount_differs" | "possible_duplicate" | "ambiguous";
 
 /** Evidence behind a match, shown to the user. */
-export type MatchReason = "exact_amount" | "close_amount" | "same_day" | "close_date" | "iban" | "text" | "category" | "batch";
+export type MatchReason = "exact_amount" | "close_amount" | "same_day" | "close_date" | "iban" | "text" | "category" | "batch" | "history";
 
 export type Decision =
   | { type: "skip"; movement: BankMovement }
@@ -58,6 +61,8 @@ export type MatchContext = {
   categoryOf?: (movement: BankMovement) => string | null;
   /** Words never treated as evidence (household members' names). */
   stopWords?: ReadonlySet<string>;
+  /** Learned profiles by rule reference (#145). */
+  profiles?: ReadonlyMap<string, RuleProfile>;
   /** Pairs a person said do not belong together (#146), as `rejectionKey(ref, candidateId)`. */
   rejected?: ReadonlySet<string>;
 };

@@ -7,6 +7,7 @@ import type { BalanceResource, TransactionResource } from "../enable-banking/typ
 import { createMatcher } from "../../import/matches.ts";
 import { virtualEntries } from "../reconcile/expectations.ts";
 import { type OwnBankRow, PAIR_WINDOW_DAYS, pairTransfers } from "../reconcile/pairing.ts";
+import { buildProfiles, type HistoryRow } from "../reconcile/profiles.ts";
 import { type LooseRow, type Merge, REMATCH_DAYS, rematchLoose, takenIds } from "../reconcile/rematch.ts";
 import { nameStopWords } from "../reconcile/text.ts";
 import type { DueEntry } from "../../domain/schedule.ts";
@@ -60,15 +61,20 @@ export type SyncStore = {
 
 /** `ibans`: [normalised IBAN, account id] of the household's accounts other than the synced one. */
 /** `ownIban`: IBAN of the synced account, evidence when the other leg names it. */
-/** `rejected`: pairs a person rejected on the account (#146), as `rejectionKey` values. */
-export type MatchFacts = { ibans: [string, string][]; names: string[]; ownIban?: string | null; rejected?: string[] };
+/**
+ * `rejected`: pairs a person rejected on the account (#146), as `rejectionKey` values.
+ * `history`: the account's matched expectation rows, for the learned profiles (#145).
+ */
+export type MatchFacts = { ibans: [string, string][]; names: string[]; ownIban?: string | null; rejected?: string[]; history?: HistoryRow[] };
 
 /** Matcher context from the household facts and the account's learned category matches. */
 export function matchContext(facts: MatchFacts | null, hints: CategoryHints | null): MatchContext {
   const matcher = hints?.matches.length ? createMatcher(hints.matches, hints.categories) : null;
+  const stopWords = facts ? nameStopWords(facts.names) : undefined;
   return {
     accountByIban: facts ? new Map(facts.ibans) : undefined,
-    stopWords: facts ? nameStopWords(facts.names) : undefined,
+    stopWords,
+    profiles: facts?.history?.length ? buildProfiles(facts.history, stopWords) : undefined,
     categoryOf: matcher ? (m) => matcher(m.description, m.amountCents) : undefined,
     rejected: facts?.rejected?.length ? new Set(facts.rejected) : undefined,
   };

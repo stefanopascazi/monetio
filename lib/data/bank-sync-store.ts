@@ -1,6 +1,8 @@
 import "server-only";
 import { normalizeIban } from "../banking/identifiers";
+import { PROFILE_MONTHS, ruleRef } from "../banking/reconcile/profiles";
 import { rejectionKey } from "../banking/reconcile/types";
+import { addDays, todayISO } from "../domain/dates";
 import type { CategoryHints } from "../banking/sync/categories";
 import type { SyncStore } from "../banking/sync/run";
 import type { ISODate } from "../domain/types";
@@ -60,24 +62,43 @@ export function createPreviewSyncStore(supabase: Client): Pick<SyncStore, "loadE
           counterpartId: t.counterpart_account_id,
           schedule: t.contribution_rule_id ? ("contribution" as const) : (ruleSchedule(t.rule) ?? null),
           categoryId: t.category_id,
+          ruleRef: ruleRef(t.recurring_rule_id, t.contribution_rule_id),
         })),
         reviewRefs: reviews.map((r) => r.bank_ref),
       };
     },
 
     async loadMatchContext(target) {
-      const [accounts, members, rejected] = await Promise.all([
+      const [accounts, members, rejected, history] = await Promise.all([
         supabase.from("accounts").select("id, iban").eq("household_id", target.householdId).neq("id", target.accountId).not("iban", "is", null),
         supabase.from("household_members").select("display_name").eq("household_id", target.householdId),
         supabase.from("bank_match_rejections").select("bank_ref, expectation").eq("account_id", target.accountId).limit(5000),
+        supabase
+          .from("transactions")
+          .select("recurring_rule_id, contribution_rule_id, amount_cents, booked_on, bank_booked_on, occurrence_date, bank_description, bank_counterparty_iban, bank_ref, bank_batch_ref")
+          .eq("account_id", target.accountId)
+          .or("recurring_rule_id.not.is.null,contribution_rule_id.not.is.null")
+          .or("bank_ref.not.is.null,bank_batch_ref.not.is.null")
+          .gte("booked_on", addDays(todayISO(), -PROFILE_MONTHS * 31))
+          .order("booked_on", { ascending: false })
+          .limit(2000),
       ]);
       if (accounts.error) throw accounts.error;
       if (members.error) throw members.error;
       if (rejected.error) throw rejected.error;
+      if (history.error) throw history.error;
       return {
         ibans: (accounts.data ?? []).map((a) => [normalizeIban(a.iban as string), a.id] as [string, string]),
         names: (members.data ?? []).map((m) => m.display_name),
         rejected: (rejected.data ?? []).map((r) => rejectionKey(r.bank_ref, r.expectation)),
+        history: (history.data ?? []).map((h) => ({
+          ruleRef: ruleRef(h.recurring_rule_id, h.contribution_rule_id)!,
+          amountCents: Number(h.amount_cents),
+          bankOn: (h.bank_booked_on ?? h.booked_on) as ISODate,
+          occurrenceOn: (h.occurrence_date ?? null) as ISODate | null,
+          bankDescription: h.bank_description ?? null,
+          counterpartyIban: h.bank_counterparty_iban ?? null,
+        })),
       };
     },
 

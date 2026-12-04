@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BankMovement } from "../sync/normalize";
+import { buildProfiles } from "./profiles";
 import { buildProposals, MAX_OPTIONS } from "./proposals";
 import type { LooseRow } from "./rematch";
 import { type Candidate, rejectionKey } from "./types";
@@ -35,5 +36,15 @@ describe("buildProposals", () => {
     const rows = [row({ id: "r1", movement: mv({ ref: "b1", amountCents: -25000 }) }), row({ id: "r2", movement: mv({ ref: "b2", amountCents: -24000, bookedOn: "2026-12-04" }) })];
     const out = buildProposals(rows, exp, {});
     expect(out.map((p) => [p.row.id, p.options.map((o) => o.ids.join())])).toEqual([["r1", ["x"]]]);
+  });
+
+  it("tells the learned habit behind a proposal (#145)", () => {
+    const profiles = buildProfiles([
+      { ruleRef: "r:sav", amountCents: -25000, bankOn: "2026-10-03", occurrenceOn: "2026-10-03", bankDescription: "Risparmi investime", counterpartyIban: null },
+      { ruleRef: "r:sav", amountCents: -20000, bankOn: "2026-11-03", occurrenceOn: "2026-11-03", bankDescription: "Risparmi investime", counterpartyIban: null },
+    ]);
+    const [p] = buildProposals([row({ movement: mv({ amountCents: -25000, description: "Bonifico Risparmi investime" }) })], [cand({ id: "sav", amountCents: -20000, ruleRef: "r:sav", counterpartId: "savings" })], { profiles });
+    expect(p.options[0]).toMatchObject({ ids: ["sav"], learned: { samples: 2, minCents: -25000, maxCents: -20000 } });
+    expect(p.options[0].reasons).toContain("history");
   });
 });

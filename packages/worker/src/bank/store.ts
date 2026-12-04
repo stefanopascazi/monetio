@@ -3,9 +3,11 @@ import { parseLedger } from "../../../../lib/banking/sync/execution.ts";
 import { normalizeIban } from "../../../../lib/banking/identifiers.ts";
 import { isVirtualId } from "../../../../lib/banking/reconcile/expectations.ts";
 import { loadVirtualCandidates, recordVirtuals } from "./expectations.ts";
+import { addDays, todayISO } from "../../../../lib/domain/dates.ts";
 import { GENERIC_BANK_DESCRIPTION } from "../../../../lib/import/matches.ts";
 import type { Decision } from "../../../../lib/banking/sync/match.ts";
 import type { Merge } from "../../../../lib/banking/reconcile/rematch.ts";
+import { PROFILE_MONTHS, ruleRef } from "../../../../lib/banking/reconcile/profiles.ts";
 import { rejectionKey } from "../../../../lib/banking/reconcile/types.ts";
 import type { SyncStore, SyncTarget } from "../../../../lib/banking/sync/run.ts";
 import { mapCategory } from "../../../../lib/data/mappers.ts";
@@ -68,6 +70,7 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
         sql`
           select t.id, t.booked_on, t.amount_cents, t.description, coalesce(t.bank_ref, t.bank_batch_ref) as bank_ref, t.counterpart_account_id,
                  (t.recurring_rule_id is not null or t.contribution_rule_id is not null) as from_rule, t.category_id,
+                 t.recurring_rule_id, t.contribution_rule_id,
                  case when t.contribution_rule_id is not null then 'contribution' else r.schedule::text end as schedule
           from transactions t
           left join recurring_rules r on r.id = t.recurring_rule_id
@@ -88,6 +91,7 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
           counterpartId: t.counterpart_account_id,
           schedule: t.schedule ?? null,
           categoryId: t.category_id,
+          ruleRef: ruleRef(t.recurring_rule_id, t.contribution_rule_id),
           })),
           ...virtual,
         ],
@@ -96,17 +100,30 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
     },
 
     async loadMatchContext(target) {
-      const [ibans, names, own, rejected] = await Promise.all([
+      const [ibans, names, own, rejected, history] = await Promise.all([
         sql`select id, iban from accounts where household_id = ${target.householdId} and id <> ${target.accountId} and iban is not null`,
         sql`select display_name from household_members where household_id = ${target.householdId}`,
         sql`select iban from accounts where id = ${target.accountId}`,
         sql`select bank_ref, expectation from bank_match_rejections where account_id = ${target.accountId}`,
+        sql`select recurring_rule_id, contribution_rule_id, amount_cents, coalesce(bank_booked_on, booked_on) as bank_on, occurrence_date, bank_description, bank_counterparty_iban
+            from transactions
+            where account_id = ${target.accountId} and (recurring_rule_id is not null or contribution_rule_id is not null)
+              and (bank_ref is not null or bank_batch_ref is not null) and booked_on >= ${addDays(todayISO(), -PROFILE_MONTHS * 31)}
+            order by booked_on desc limit 2000`,
       ]);
       return {
         ibans: ibans.map((r) => [normalizeIban(r.iban), r.id] as [string, string]),
         names: names.map((r) => r.display_name),
         ownIban: own[0]?.iban ? normalizeIban(own[0].iban) : null,
         rejected: rejected.map((r) => rejectionKey(r.bank_ref, r.expectation)),
+        history: history.map((h) => ({
+          ruleRef: ruleRef(h.recurring_rule_id, h.contribution_rule_id)!,
+          amountCents: Number(h.amount_cents),
+          bankOn: iso(h.bank_on),
+          occurrenceOn: h.occurrence_date ? iso(h.occurrence_date) : null,
+          bankDescription: h.bank_description ?? null,
+          counterpartyIban: h.bank_counterparty_iban ?? null,
+        })),
       };
     },
 

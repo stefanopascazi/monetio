@@ -28,6 +28,7 @@ export const REASON_LABEL: Record<MatchReason, string> = {
   text: "Testo della banca",
   category: "Stessa categoria",
   batch: "Pagamento cumulativo",
+  history: "Come le volte scorse",
 };
 
 export type ManualSummary = {
@@ -87,4 +88,12 @@ export function extendSummary(current: MatchedItem[], added: MatchExpectation[])
   const left = largest.amountCents - addedCents;
   if (Math.sign(left) !== Math.sign(largest.amountCents)) return { ...base, valid: false, note: "La differenza è troppo grande per questo abbinamento." };
   return { ...base, valid: true, note: `Fa fede la banca: ${largest.description} scende a ${formatMoney(Math.abs(left))}.` };
+}
+
+/** The learned habit behind a proposal (#145), in words. */
+export function learnedLabel(l: { samples: number; minCents: number; maxCents: number }): string {
+  const times = l.samples === 1 ? "come l'ultima volta" : `come le ultime ${l.samples} volte`;
+  const lo = Math.min(Math.abs(l.minCents), Math.abs(l.maxCents));
+  const hi = Math.max(Math.abs(l.minCents), Math.abs(l.maxCents));
+  return lo === hi ? `${times}: ${formatMoney(lo)}` : `${times}: tra ${formatMoney(lo)} e ${formatMoney(hi)}`;
 }
