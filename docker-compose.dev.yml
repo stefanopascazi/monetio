@@ -35,7 +35,7 @@ services:
 
   auth:
     # Keep close to the GoTrue of Supabase cloud: the restore drill loads production auth rows into it.
-    image: supabase/gotrue:v2.198.0
+    image: supabase/gotrue:v2.199.0
     restart: unless-stopped
     depends_on:
       db: { condition: service_healthy }
