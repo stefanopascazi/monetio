@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TransactionResource } from "../enable-banking/types";
-import { countDecisions, matchContext, planSync, type SyncStore, type SyncTarget, syncBankAccount, syncFloor, syncFrom } from "./run";
+import { countDecisions, matchContext, planRematch, planSync, type SyncStore, type SyncTarget, syncBankAccount, syncFloor, syncFrom } from "./run";
 
 const target: SyncTarget = {
   bankAccountId: "ba1",
@@ -105,6 +105,20 @@ describe("planSync re-matching", () => {
     const plan = await planSync({ ...target, syncFrom: "2026-11-01", lastSyncedAt: new Date("2026-11-18T06:00:00Z") }, client, store);
     expect(plan.merges).toMatchObject([{ rowId: "row", transactionIds: ["d1"] }]);
     expect(store.loadLooseRows).toHaveBeenCalledWith("acc1", "2026-11-01");
+  });
+});
+
+describe("planRematch", () => {
+  it("re-matches stored rows of the last weeks without reading the bank", async () => {
+    const due = { id: "d1", bookedOn: "2026-12-03" as const, amountCents: 220000, description: "Stipendio", fromRule: true, bankRef: null, counterpartId: null, schedule: "due" as const, categoryId: "salary" };
+    const store = {
+      loadExisting: vi.fn(async () => ({ candidates: [due], reviewRefs: [] })),
+      loadLooseRows: vi.fn(async () => [{ id: "row", movement: { ref: "b", bookedOn: "2026-12-02" as const, amountCents: 246959, description: "Emolumenti", counterpartyIban: null }, categoryId: "salary" }]),
+    };
+    const plan = await planRematch(target, store, "2026-12-04");
+    expect(plan.merges).toMatchObject([{ rowId: "row", source: "row", transactionIds: ["d1"] }]);
+    expect(store.loadLooseRows).toHaveBeenCalledWith("acc1", "2026-10-30");
+    expect(await planRematch(target, { loadExisting: store.loadExisting }, "2026-12-04")).toEqual({ merges: [], virtuals: {} });
   });
 });
 

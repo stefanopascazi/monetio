@@ -113,11 +113,24 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
         from transactions
         where account_id = ${accountId} and source = 'bank' and bank_ref is not null and booked_on >= ${from}
           and recurring_rule_id is null and contribution_rule_id is null and transfer_group_id is null and parent_transaction_id is null`;
-      return rows.map((r) => ({
-        id: r.id,
-        movement: { ref: r.bank_ref, bookedOn: iso(r.booked_on), amountCents: Number(r.amount_cents), description: r.text, counterpartyIban: r.bank_counterparty_iban ?? null },
-        categoryId: r.category_id ?? null,
-      }));
+      // Items an older sync left in "Da rivedere" are re-evaluated too.
+      const reviews = await sql`
+        select id, bank_ref, booked_on, amount_cents, description from bank_sync_reviews
+        where account_id = ${accountId} and resolved_at is null and booked_on >= ${from}`;
+      return [
+        ...rows.map((r) => ({
+          id: r.id,
+          source: "row" as const,
+          movement: { ref: r.bank_ref, bookedOn: iso(r.booked_on), amountCents: Number(r.amount_cents), description: r.text, counterpartyIban: r.bank_counterparty_iban ?? null },
+          categoryId: r.category_id ?? null,
+        })),
+        ...reviews.map((r) => ({
+          id: r.id,
+          source: "review" as const,
+          movement: { ref: r.bank_ref, bookedOn: iso(r.booked_on), amountCents: Number(r.amount_cents), description: r.description, counterpartyIban: null },
+          categoryId: null,
+        })),
+      ];
     },
 
     async loadPairRows(target, from) {
@@ -217,7 +230,10 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
         for (const mg of merges) {
           const ids = await recordVirtuals(tx, target, mg.transactionIds, virtuals, bankFed, batch);
           if (!ids) continue;
-          const [{ n }] = await tx`select merge_bank_row(${target.accountId}, ${mg.rowId}, ${ids}::uuid[], ${batch}) as n`;
+          const [{ n }] =
+            mg.source === "review"
+              ? await tx`select settle_bank_review(${mg.rowId}, ${ids}::uuid[], ${batch}) as n`
+              : await tx`select merge_bank_row(${target.accountId}, ${mg.rowId}, ${ids}::uuid[], ${batch}) as n`;
           if (Number(n) > 0) counts.reconciled++;
         }
         await tx`select close_bank_sync_batch(${batch}, ${counts.inserted}, ${counts.reconciled}, ${counts.review})`;

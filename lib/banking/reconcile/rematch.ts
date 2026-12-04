@@ -8,10 +8,13 @@ import type { Candidate, MatchContext, MatchReason } from "./types.ts";
 /** Days back a stored movement is still re-evaluated on each sync. */
 export const REMATCH_DAYS = 35;
 
-/** Plain bank row: no rule, no transfer. `categoryId`: set by a person or by the category matches. */
-export type LooseRow = { id: string; movement: BankMovement; categoryId: string | null };
+/**
+ * Plain bank row (no rule, no transfer), or an item still waiting in "Da rivedere" (`source: "review"`,
+ * id of the queue item). `categoryId`: set by a person or by the category matches.
+ */
+export type LooseRow = { id: string; movement: BankMovement; categoryId: string | null; source?: "row" | "review" };
 
-export type Merge = { rowId: string; movement: BankMovement; transactionIds: string[]; score?: number; reasons?: MatchReason[] };
+export type Merge = { rowId: string; source: "row" | "review"; movement: BankMovement; transactionIds: string[]; score?: number; reasons?: MatchReason[] };
 
 /**
  * Merges for loose rows against the expectations not taken by this sync (`taken`).
@@ -33,7 +36,7 @@ export function rematchLoose(rows: LooseRow[], candidates: Candidate[], ctx: Mat
   );
   const out: Merge[] = [];
   decisions.forEach((d, i) => {
-    if (d.type === "reconcile") out.push({ rowId: rows[i].id, movement: d.movement, transactionIds: d.transactionIds, score: d.score, reasons: d.reasons });
+    if (d.type === "reconcile") out.push({ rowId: rows[i].id, source: rows[i].source ?? "row", movement: d.movement, transactionIds: d.transactionIds, score: d.score, reasons: d.reasons });
   });
   return out;
 }

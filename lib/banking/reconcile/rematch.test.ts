@@ -12,6 +12,11 @@ describe("rematchLoose", () => {
     expect(rematchLoose([loose()], [due], {})).toMatchObject([{ rowId: "row1", transactionIds: [due.id] }]);
   });
 
+  it("settles queued items too, keeping their source", () => {
+    const queued = loose({ id: "review1", source: "review", categoryId: null, movement: mv({ amountCents: 220000 }) });
+    expect(rematchLoose([queued], [due], {})).toMatchObject([{ rowId: "review1", source: "review", transactionIds: [due.id] }]);
+  });
+
   it("leaves uncertain rows alone (no evidence beyond a close amount)", () => {
     expect(rematchLoose([loose({ categoryId: null })], [due], {})).toEqual([]);
   });

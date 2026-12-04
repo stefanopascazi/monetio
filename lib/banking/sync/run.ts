@@ -187,6 +187,23 @@ export async function planSync(
   };
 }
 
+/**
+ * Re-matching alone, without reading the bank (#144): stored rows and queued items of the last
+ * REMATCH_DAYS against the open expectations. Used to settle history right after a deploy.
+ */
+export async function planRematch(
+  target: SyncTarget,
+  store: Pick<SyncStore, "loadExisting" | "loadCategoryHints" | "loadMatchContext" | "loadLooseRows">,
+  today: ISODate,
+): Promise<{ merges: Merge[]; virtuals: Record<string, DueEntry> }> {
+  if (!store.loadLooseRows) return { merges: [], virtuals: {} };
+  const looseFrom = maxDate(addDays(today, -REMATCH_DAYS), syncFloor(target));
+  const [{ candidates }, loose] = await Promise.all([store.loadExisting(target.accountId, addDays(looseFrom, -RULE_WINDOW_DAYS)), store.loadLooseRows(target.accountId, looseFrom)]);
+  if (!loose.length) return { merges: [], virtuals: {} };
+  const [hints, facts] = await Promise.all([store.loadCategoryHints?.(target) ?? null, store.loadMatchContext?.(target) ?? null]);
+  return { merges: rematchLoose(loose, candidates, matchContext(facts, hints)), virtuals: virtualEntries(candidates) };
+}
+
 /** Available minus booked balance (the bank's, else MonetIO's after the sync); null when unknown. */
 async function pendingGap(target: SyncTarget, plan: SyncPlan, store: SyncStore): Promise<number | null> {
   if (!plan.available) return null;
