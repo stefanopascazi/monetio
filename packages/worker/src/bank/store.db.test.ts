@@ -215,3 +215,23 @@ describe.skipIf(!sql)("bank sync store re-matching (#144)", () => {
     });
   });
 });
+
+describe.skipIf(!sql)("link_bank_row (#144)", () => {
+  it("lets a member merge a bank row into the payment just recorded, and refuses foreign rows", async () => {
+    await withAccount(async (tx, { hh, acc }) => {
+      const [{ id: user }] = await tx<{ id: string }[]>`select id from auth.users limit 1`;
+      await tx`insert into household_members (household_id, user_id, display_name, role) values (${hh}, ${user}, 'Test', 'admin')`;
+      const [{ id: bank }] = await tx<{ id: string }[]>`
+        insert into transactions (household_id, account_id, kind, status, source, amount_cents, booked_on, description, bank_ref)
+        values (${hh}, ${acc}, 'income', 'booked', 'bank', 246959, '2026-12-02', 'Emolumenti', 'bank-l') returning id`;
+      const [{ id: paid }] = await tx<{ id: string }[]>`
+        insert into transactions (household_id, account_id, kind, status, source, amount_cents, booked_on, description)
+        values (${hh}, ${acc}, 'income', 'booked', 'rule', 220000, '2026-12-04', 'Stipendio') returning id`;
+      await tx`select set_config('request.jwt.claims', ${JSON.stringify({ sub: user, role: "authenticated" })}, true)`;
+      await tx`select link_bank_row(${bank}, ${paid})`;
+      const rows = await tx`select id, amount_cents, bank_ref, booked_on::text as on from transactions where household_id = ${hh}`;
+      expect(rows.map((r) => [r.id, Number(r.amount_cents), r.bank_ref, r.on])).toEqual([[paid, 246959, "bank-l", "2026-12-02"]]);
+      await expect(tx`select link_bank_row(${paid}, ${paid})`).rejects.toThrow();
+    });
+  });
+});
