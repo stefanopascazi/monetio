@@ -66,6 +66,7 @@ export async function recordVirtuals(
   ids: string[],
   virtuals: Record<string, DueEntry>,
   bankFed: ReadonlySet<string>,
+  batch: string | null = null,
 ): Promise<string[] | null> {
   if (!ids.some(isVirtualId)) return ids;
   let feeCategory: string | null | undefined;
@@ -89,7 +90,8 @@ export async function recordVirtuals(
       newId: () => crypto.randomUUID(),
     });
     // Every row gets an explicit id so the synced leg can be found; bank-fed legs wait for their bank.
-    const withIds: TransactionInsert[] = built.map((r) => ({ id: crypto.randomUUID(), ...r, status: bankFed.has(String(r.account_id)) ? "planned" : "booked" }));
+    // Tagged with the sync batch: undoing the sync deletes the recorded occurrence again.
+    const withIds: TransactionInsert[] = built.map((r) => ({ id: crypto.randomUUID(), ...r, status: bankFed.has(String(r.account_id)) ? "planned" : "booked", bank_sync_batch_id: batch }));
     await tx`insert into transactions ${tx(withIds)}`;
     const ours = withIds.find((r) => r.account_id === target.accountId && r.parent_transaction_id == null);
     if (!ours) return null;

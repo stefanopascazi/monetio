@@ -6,6 +6,7 @@ import type { ISODate } from "../../domain/types.ts";
 import type { BalanceResource, TransactionResource } from "../enable-banking/types.ts";
 import { createMatcher } from "../../import/matches.ts";
 import { virtualEntries } from "../reconcile/expectations.ts";
+import { type OwnBankRow, PAIR_WINDOW_DAYS, pairTransfers } from "../reconcile/pairing.ts";
 import { nameStopWords } from "../reconcile/text.ts";
 import type { DueEntry } from "../../domain/schedule.ts";
 import { type CategoryHints, withMatchedCategories } from "./categories.ts";
@@ -40,6 +41,8 @@ export type SyncStore = {
   loadExisting(accountId: string, from: ISODate): Promise<{ candidates: Candidate[]; reviewRefs: string[] }>;
   /** Household account IBANs and member names: identity evidence for the matcher (#144). */
   loadMatchContext?(target: SyncTarget): Promise<MatchFacts>;
+  /** Plain bank movements of the household's other bank-fed accounts from a date, for transfer pairing. */
+  loadPairRows?(target: SyncTarget, from: ISODate): Promise<OwnBankRow[]>;
   /** Category matches of the account and the household categories. */
   loadCategoryHints?(target: SyncTarget): Promise<CategoryHints>;
   /** Categorised movements of the account with these amounts from a date, evidence for inference (#132). */
@@ -52,7 +55,8 @@ export type SyncStore = {
 };
 
 /** `ibans`: [normalised IBAN, account id] of the household's accounts other than the synced one. */
-export type MatchFacts = { ibans: [string, string][]; names: string[] };
+/** `ownIban`: IBAN of the synced account, evidence when the other leg names it. */
+export type MatchFacts = { ibans: [string, string][]; names: string[]; ownIban?: string | null };
 
 /** Matcher context from the household facts and the account's learned category matches. */
 export function matchContext(facts: MatchFacts | null, hints: CategoryHints | null): MatchContext {
@@ -127,7 +131,7 @@ export type SyncPlan = {
 export async function planSync(
   target: SyncTarget,
   client: SyncClient,
-  store: Pick<SyncStore, "loadExisting" | "loadCategoryHints" | "loadInferenceHistory" | "loadMatchContext">,
+  store: Pick<SyncStore, "loadExisting" | "loadCategoryHints" | "loadInferenceHistory" | "loadMatchContext" | "loadPairRows">,
 ): Promise<SyncPlan> {
   const from = syncFrom(target);
   const floor = syncFloor(target);
@@ -144,7 +148,11 @@ export async function planSync(
     ? await Promise.all([store.loadCategoryHints?.(target) ?? null, store.loadMatchContext?.(target) ?? null])
     : [null, null];
   const matched = matchMovements(movements, candidates, reviewRefs, matchContext(facts, hints));
-  const categorised = hints ? withMatchedCategories(matched, hints) : matched;
+  const pairRows = matched.some((d) => d.type === "insert") && store.loadPairRows ? await store.loadPairRows(target, addDays(start, -PAIR_WINDOW_DAYS)) : [];
+  const paired = pairRows.length
+    ? pairTransfers(matched, pairRows, { accountId: target.accountId, accountIban: facts?.ownIban ?? null, accountByIban: facts ? new Map(facts.ibans) : undefined, names: facts ? nameStopWords(facts.names) : undefined })
+    : matched;
+  const categorised = hints ? withMatchedCategories(paired, hints) : paired;
   const amounts = genericAmounts(categorised);
   const history = hints && amounts.length && store.loadInferenceHistory ? await store.loadInferenceHistory(target.accountId, amounts, addDays(from, -INFER_HISTORY_DAYS)) : [];
   const inferred = hints ? withInferredDetails(categorised, history, hints.categories) : categorised;

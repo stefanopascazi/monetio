@@ -80,6 +80,20 @@ describe("planSync match context", () => {
   });
 });
 
+describe("planSync transfer pairing", () => {
+  it("pairs a new movement with the opposite one stored on another own bank-fed account", async () => {
+    const client = { getBalances: vi.fn(async () => []), getTransactions: vi.fn(async () => [txn("in", "2026-11-12", "550.00", "CRDT")]) };
+    const store = {
+      loadExisting: vi.fn(async () => ({ candidates: [], reviewRefs: [] })),
+      loadMatchContext: vi.fn(async () => ({ ibans: [], names: [], ownIban: "IT00ACC" })),
+      loadPairRows: vi.fn(async () => [{ id: "o1", accountId: "checking", bookedOn: "2026-11-12" as const, amountCents: -55000, text: "Bonifico", iban: "IT00ACC" }]),
+    };
+    const plan = await planSync({ ...target, syncFrom: "2026-11-10" }, client, store);
+    expect(plan.decisions[0]).toMatchObject({ type: "insert", pairWith: { transactionId: "o1", accountId: "checking" } });
+    expect(store.loadPairRows).toHaveBeenCalledWith(expect.objectContaining({ accountId: "acc1" }), "2026-11-08");
+  });
+});
+
 describe("matchContext", () => {
   it("builds IBAN map, stop words and category lookup", () => {
     const ctx = matchContext(

@@ -150,3 +150,34 @@ describe.skipIf(!sql)("bank sync store reconciliation (#144)", () => {
     });
   });
 });
+
+describe.skipIf(!sql)("bank sync store transfer pairing (#144)", () => {
+  it("turns a new inflow and the stored outflow of another bank-fed account into one transfer", async () => {
+    await withAccount(async (tx, { hh, acc, auto }) => {
+      const [{ id: user }] = await tx<{ id: string }[]>`select id from auth.users limit 1`;
+      const [{ id: conn }] = await tx<{ id: string }[]>`
+        insert into bank_connections (user_id, household_id, aspsp_name, aspsp_country, session_id_sealed, valid_until)
+        values (${user}, ${hh}, 'Banca', 'IT', 'v1.a.b.c', now() + interval '1 day') returning id`;
+      const [{ id: checking }] = await tx<{ id: string }[]>`insert into accounts (household_id, name, iban) values (${hh}, 'Corrente', 'IT60X0542811101000000123456') returning id`;
+      const [{ id: ba }] = await tx<{ id: string }[]>`insert into bank_accounts (connection_id, uid, account_id, sync_confirmed_at) values (${conn}, 'u-acc', ${acc}, now()) returning id`;
+      await tx`insert into bank_accounts (connection_id, uid, account_id, sync_confirmed_at) values (${conn}, 'u-chk', ${checking}, now())`;
+      const [{ id: out }] = await tx<{ id: string }[]>`
+        insert into transactions (household_id, account_id, kind, status, source, amount_cents, booked_on, description, bank_ref, category_id)
+        values (${hh}, ${checking}, 'expense', 'booked', 'bank', -55000, '2026-12-03', 'Bonifico BEN Mario', 'chk-1', ${auto}) returning id`;
+      const store = createPostgresBankSyncStore(tx as unknown as Sql);
+      const target = { bankAccountId: ba, uid: "u-acc", userId: user, householdId: hh, accountId: acc, openingDate: "2026-01-01" as const, syncFrom: null, lastSyncedAt: null, connectionCreatedAt: new Date() };
+      const rows = await store.loadPairRows!(target, "2026-12-01");
+      expect(rows.map((r) => r.id)).toEqual([out]);
+
+      const movement = { ref: "acc-1", bookedOn: "2026-12-04" as const, amountCents: 55000, description: "Ricarica conto", counterpartyIban: null };
+      await store.apply(target, [{ type: "insert", movement, pairWith: { transactionId: out, accountId: checking } }]);
+      const legs = await tx`select account_id, kind, counterpart_account_id, transfer_group_id, category_id from transactions where household_id = ${hh} order by amount_cents`;
+      expect(legs.map((l) => [l.account_id === checking, l.kind, l.category_id])).toEqual([
+        [true, "transfer", null],
+        [false, "transfer", null],
+      ]);
+      expect(legs[0].transfer_group_id).toBe(legs[1].transfer_group_id);
+      expect(legs[0].counterpart_account_id).toBe(acc);
+    });
+  });
+});

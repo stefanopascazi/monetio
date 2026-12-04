@@ -39,7 +39,15 @@ export type Decision =
    * `inferred`: description taken from the account history for a movement without details (#132).
    * `executedOn`: day the payment was made, before the bank booked it (#133).
    */
-  | { type: "insert"; movement: BankMovement; categoryId?: string; inferred?: { description: string; count: number }; executedOn?: ISODate }
+  /** `pairWith`: plain movement on another own bank-fed account that is the other leg of this transfer. */
+  | {
+      type: "insert";
+      movement: BankMovement;
+      categoryId?: string;
+      inferred?: { description: string; count: number };
+      executedOn?: ISODate;
+      pairWith?: { transactionId: string; accountId: string };
+    }
   | { type: "review"; movement: BankMovement; reason: ReviewReason; candidateId: string | null; score?: number; reasons?: MatchReason[] };
 
 /** What the engine knows besides movements and candidates; every field is optional evidence. */
