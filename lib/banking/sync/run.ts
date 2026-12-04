@@ -4,10 +4,12 @@ import { addDays, todayISO } from "../../domain/dates.ts";
 import type { PendingItem } from "../../domain/pending.ts";
 import type { ISODate } from "../../domain/types.ts";
 import type { BalanceResource, TransactionResource } from "../enable-banking/types.ts";
+import { createMatcher } from "../../import/matches.ts";
+import { nameStopWords } from "../reconcile/text.ts";
 import { type CategoryHints, withMatchedCategories } from "./categories.ts";
 import { assignExecutionDates, EMPTY_LEDGER, nextLedger, type PendingLedger } from "./execution.ts";
 import { genericAmounts, type HistoryMovement, INFER_HISTORY_DAYS, withInferredDetails } from "./infer.ts";
-import { type Candidate, type Decision, matchMovements, RULE_WINDOW_DAYS } from "./match.ts";
+import { type Candidate, type Decision, type MatchContext, matchMovements, RULE_WINDOW_DAYS } from "./match.ts";
 import { normalizePending, normalizeTransactions, pickBalances } from "./normalize.ts";
 
 export type SyncTarget = {
@@ -34,6 +36,8 @@ export type SyncClient = {
 export type SyncStore = {
   /** Movements of the account from a date, and bank refs already queued for review. */
   loadExisting(accountId: string, from: ISODate): Promise<{ candidates: Candidate[]; reviewRefs: string[] }>;
+  /** Household account IBANs and member names: identity evidence for the matcher (#144). */
+  loadMatchContext?(target: SyncTarget): Promise<MatchFacts>;
   /** Category matches of the account and the household categories. */
   loadCategoryHints?(target: SyncTarget): Promise<CategoryHints>;
   /** Categorised movements of the account with these amounts from a date, evidence for inference (#132). */
@@ -43,6 +47,19 @@ export type SyncStore = {
   loadBookedBalance?(accountId: string): Promise<number>;
   saveStatus(bankAccountId: string, status: SyncStatus): Promise<void>;
 };
+
+/** `ibans`: [normalised IBAN, account id] of the household's accounts other than the synced one. */
+export type MatchFacts = { ibans: [string, string][]; names: string[] };
+
+/** Matcher context from the household facts and the account's learned category matches. */
+export function matchContext(facts: MatchFacts | null, hints: CategoryHints | null): MatchContext {
+  const matcher = hints?.matches.length ? createMatcher(hints.matches, hints.categories) : null;
+  return {
+    accountByIban: facts ? new Map(facts.ibans) : undefined,
+    stopWords: facts ? nameStopWords(facts.names) : undefined,
+    categoryOf: matcher ? (m) => matcher(m.description, m.amountCents) : undefined,
+  };
+}
 
 export type BankBalance = { cents: number; date: ISODate | null };
 
@@ -105,7 +122,7 @@ export type SyncPlan = {
 export async function planSync(
   target: SyncTarget,
   client: SyncClient,
-  store: Pick<SyncStore, "loadExisting" | "loadCategoryHints" | "loadInferenceHistory">,
+  store: Pick<SyncStore, "loadExisting" | "loadCategoryHints" | "loadInferenceHistory" | "loadMatchContext">,
 ): Promise<SyncPlan> {
   const from = syncFrom(target);
   const floor = syncFloor(target);
@@ -117,8 +134,11 @@ export async function planSync(
     .filter((m) => m.bookedOn >= start)
     .sort((a, b) => a.bookedOn.localeCompare(b.bookedOn));
   const { candidates, reviewRefs } = await store.loadExisting(target.accountId, addDays(from, -RULE_WINDOW_DAYS));
-  const matched = matchMovements(movements, candidates, reviewRefs);
-  const hints = matched.some((d) => d.type === "insert") && store.loadCategoryHints ? await store.loadCategoryHints(target) : null;
+  // Hints serve the matcher (category as identity evidence) and the movements inserted afterwards.
+  const [hints, facts] = movements.length
+    ? await Promise.all([store.loadCategoryHints?.(target) ?? null, store.loadMatchContext?.(target) ?? null])
+    : [null, null];
+  const matched = matchMovements(movements, candidates, reviewRefs, matchContext(facts, hints));
   const categorised = hints ? withMatchedCategories(matched, hints) : matched;
   const amounts = genericAmounts(categorised);
   const history = hints && amounts.length && store.loadInferenceHistory ? await store.loadInferenceHistory(target.accountId, amounts, addDays(from, -INFER_HISTORY_DAYS)) : [];

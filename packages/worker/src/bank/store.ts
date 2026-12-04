@@ -1,5 +1,6 @@
 import type { Sql } from "postgres";
 import { parseLedger } from "../../../../lib/banking/sync/execution.ts";
+import { normalizeIban } from "../../../../lib/banking/identifiers.ts";
 import { GENERIC_BANK_DESCRIPTION } from "../../../../lib/import/matches.ts";
 import type { Decision } from "../../../../lib/banking/sync/match.ts";
 import type { SyncStore, SyncTarget } from "../../../../lib/banking/sync/run.ts";
@@ -61,10 +62,12 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
     async loadExisting(accountId, from) {
       const [txns, reviews] = await Promise.all([
         sql`
-          select id, booked_on, amount_cents, description, coalesce(bank_ref, bank_batch_ref) as bank_ref, counterpart_account_id,
-                 (recurring_rule_id is not null or contribution_rule_id is not null) as from_rule
-          from transactions
-          where account_id = ${accountId} and booked_on >= ${from} and parent_transaction_id is null`,
+          select t.id, t.booked_on, t.amount_cents, t.description, coalesce(t.bank_ref, t.bank_batch_ref) as bank_ref, t.counterpart_account_id,
+                 (t.recurring_rule_id is not null or t.contribution_rule_id is not null) as from_rule, t.category_id,
+                 case when t.contribution_rule_id is not null then 'contribution' else r.schedule::text end as schedule
+          from transactions t
+          left join recurring_rules r on r.id = t.recurring_rule_id
+          where t.account_id = ${accountId} and t.booked_on >= ${from} and t.parent_transaction_id is null`,
         sql`select bank_ref from bank_sync_reviews where account_id = ${accountId}`,
       ]);
       return {
@@ -76,8 +79,21 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
           fromRule: t.from_rule,
           bankRef: t.bank_ref,
           counterpartId: t.counterpart_account_id,
+          schedule: t.schedule ?? null,
+          categoryId: t.category_id,
         })),
         reviewRefs: reviews.map((r) => r.bank_ref),
+      };
+    },
+
+    async loadMatchContext(target) {
+      const [ibans, names] = await Promise.all([
+        sql`select id, iban from accounts where household_id = ${target.householdId} and id <> ${target.accountId} and iban is not null`,
+        sql`select display_name from household_members where household_id = ${target.householdId}`,
+      ]);
+      return {
+        ibans: ibans.map((r) => [normalizeIban(r.iban), r.id] as [string, string]),
+        names: names.map((r) => r.display_name),
       };
     },
 
@@ -114,16 +130,18 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
           const m = d.movement;
           if (d.type === "insert") {
             const rows = await tx`
-              insert into transactions (household_id, account_id, kind, status, source, amount_cents, booked_on, bank_booked_on, description, bank_ref, category_id, bank_sync_batch_id, inferred_from)
+              insert into transactions (household_id, account_id, kind, status, source, amount_cents, booked_on, bank_booked_on, description, bank_ref, category_id, bank_sync_batch_id, inferred_from,
+                                        bank_description, bank_counterparty_iban)
               values (${target.householdId}, ${target.accountId}, ${m.amountCents >= 0 ? "income" : "expense"}, 'booked', 'bank',
                       ${m.amountCents}, ${d.executedOn ?? m.bookedOn}, ${m.bookedOn}, ${d.inferred?.description ?? m.description}, ${m.ref}, ${d.categoryId ?? null}, ${batch},
-                      ${d.inferred?.count ?? null})
+                      ${d.inferred?.count ?? null}, ${m.description.slice(0, 300)}, ${m.counterpartyIban})
               on conflict (account_id, bank_ref) where bank_ref is not null do nothing
               returning id`;
             counts.inserted += rows.length;
           } else if (d.type === "reconcile") {
             // Shared with confirm_bank_sync: planned rows become booked, batches share the reference.
-            const [{ n }] = await tx`select reconcile_bank_rows(${target.accountId}, ${d.transactionIds}::uuid[], ${m.ref}, ${m.bookedOn}, ${batch}) as n`;
+            const [{ n }] = await tx`select reconcile_bank_rows(${target.accountId}, ${d.transactionIds}::uuid[], ${m.ref}, ${m.bookedOn}, ${batch},
+                                                         ${m.amountCents}, ${m.description}, ${m.counterpartyIban}) as n`;
             if (Number(n) > 0) counts.reconciled++;
           } else if (d.type === "review") {
             const rows = await tx`

@@ -1,4 +1,5 @@
 import "server-only";
+import { normalizeIban } from "../banking/identifiers";
 import type { CategoryHints } from "../banking/sync/categories";
 import type { SyncStore } from "../banking/sync/run";
 import type { ISODate } from "../domain/types";
@@ -25,14 +26,20 @@ async function readPages<T>(page: (from: number, to: number) => PromiseLike<{ da
  * Read side of the sync, as the signed-in person (RLS): what the preview needs to decide.
  * Planned movements count too: on a bank-fed account rule movements wait for the bank.
  */
-export function createPreviewSyncStore(supabase: Client): Pick<SyncStore, "loadExisting" | "loadCategoryHints"> {
+/** Schedule of the embedded rule (PostgREST may return the to-one embed as object or array). */
+function ruleSchedule(rule: unknown): "auto" | "due" | "estimate" | null {
+  const r = (Array.isArray(rule) ? rule[0] : rule) as { schedule?: string } | null | undefined;
+  return r?.schedule === "auto" || r?.schedule === "due" || r?.schedule === "estimate" ? r.schedule : null;
+}
+
+export function createPreviewSyncStore(supabase: Client): Pick<SyncStore, "loadExisting" | "loadCategoryHints" | "loadMatchContext"> {
   return {
     async loadExisting(accountId: string, from: ISODate) {
       const [txns, reviews] = await Promise.all([
         readPages((a, b) =>
           supabase
             .from("transactions")
-            .select("id, booked_on, amount_cents, description, bank_ref, bank_batch_ref, counterpart_account_id, recurring_rule_id, contribution_rule_id")
+            .select("id, booked_on, amount_cents, description, bank_ref, bank_batch_ref, counterpart_account_id, recurring_rule_id, contribution_rule_id, category_id, rule:recurring_rules(schedule)")
             .eq("account_id", accountId)
             .gte("booked_on", from)
             .is("parent_transaction_id", null)
@@ -50,8 +57,23 @@ export function createPreviewSyncStore(supabase: Client): Pick<SyncStore, "loadE
           fromRule: t.recurring_rule_id != null || t.contribution_rule_id != null,
           bankRef: t.bank_ref ?? t.bank_batch_ref,
           counterpartId: t.counterpart_account_id,
+          schedule: t.contribution_rule_id ? ("contribution" as const) : (ruleSchedule(t.rule) ?? null),
+          categoryId: t.category_id,
         })),
         reviewRefs: reviews.map((r) => r.bank_ref),
+      };
+    },
+
+    async loadMatchContext(target) {
+      const [accounts, members] = await Promise.all([
+        supabase.from("accounts").select("id, iban").eq("household_id", target.householdId).neq("id", target.accountId).not("iban", "is", null),
+        supabase.from("household_members").select("display_name").eq("household_id", target.householdId),
+      ]);
+      if (accounts.error) throw accounts.error;
+      if (members.error) throw members.error;
+      return {
+        ibans: (accounts.data ?? []).map((a) => [normalizeIban(a.iban as string), a.id] as [string, string]),
+        names: (members.data ?? []).map((m) => m.display_name),
       };
     },
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TransactionResource } from "../enable-banking/types";
-import { countDecisions, planSync, type SyncStore, type SyncTarget, syncBankAccount, syncFloor, syncFrom } from "./run";
+import { countDecisions, matchContext, planSync, type SyncStore, type SyncTarget, syncBankAccount, syncFloor, syncFrom } from "./run";
 
 const target: SyncTarget = {
   bankAccountId: "ba1",
@@ -63,6 +63,32 @@ describe("planSync", () => {
     expect(client.getTransactions).toHaveBeenCalledWith("u1", "2026-11-10");
     expect(plan.decisions.map((d) => [d.type, d.movement.ref])).toEqual([["insert", "after"]]);
     expect(plan).toMatchObject({ from: "2026-11-10", balance: null, fetched: 2, balances: 0 });
+  });
+});
+
+describe("planSync match context", () => {
+  it("passes household IBANs to the matcher: a transfer to an own account reconciles its rule despite the amount", async () => {
+    const out: TransactionResource = { ...txn("sav", "2026-11-12", "250.00"), creditor_account: { iban: "IT60 X054 2811 1010 0000 0123 456" } };
+    const client = { getBalances: vi.fn(async () => []), getTransactions: vi.fn(async () => [out]) };
+    const rule = { id: "r1", bookedOn: "2026-11-12" as const, amountCents: -20000, description: "Risparmi", fromRule: true, bankRef: null, counterpartId: "savings", schedule: "auto" as const };
+    const store = {
+      loadExisting: vi.fn(async () => ({ candidates: [rule], reviewRefs: [] })),
+      loadMatchContext: vi.fn(async () => ({ ibans: [["IT60X0542811101000000123456", "savings"]] as [string, string][], names: [] })),
+    };
+    const plan = await planSync({ ...target, syncFrom: "2026-11-10" }, client, store);
+    expect(plan.decisions[0]).toMatchObject({ type: "reconcile", transactionIds: ["r1"] });
+  });
+});
+
+describe("matchContext", () => {
+  it("builds IBAN map, stop words and category lookup", () => {
+    const ctx = matchContext(
+      { ibans: [["IT1", "a"]], names: ["Mario Rossi"] },
+      { matches: [{ key: "emolumenti acme", direction: 1, categoryId: "c1" }], categories: [{ id: "c1", kind: "income" } as never] },
+    );
+    expect(ctx.accountByIban?.get("IT1")).toBe("a");
+    expect(ctx.stopWords?.has("rossi")).toBe(true);
+    expect(matchContext(null, null)).toEqual({ accountByIban: undefined, stopWords: undefined, categoryOf: undefined });
   });
 });
 
