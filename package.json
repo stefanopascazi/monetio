@@ -2,6 +2,7 @@
   "name": "monetio",
   "version": "0.1.0",
   "private": true,
+  "license": "UNLICENSED",
   "scripts": {
     "dev": "next dev",
     "stack:dev": "node scripts/docker/compose.ts -f docker-compose.dev.yml up -d",
