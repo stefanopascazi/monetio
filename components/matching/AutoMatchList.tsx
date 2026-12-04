@@ -32,6 +32,8 @@ export function AutoMatchList({ matches }: { matches: AutoMatch[] }) {
             </Link>
             <InlineConfirm
               triggerLabel="Annulla"
+              tone="neutral"
+              className="self-start"
               message="Il movimento della banca torna da solo, i previsti come prima."
               confirmLabel="Annulla abbinamento"
               cancelLabel="Lascia"
