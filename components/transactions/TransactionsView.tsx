@@ -6,6 +6,7 @@ import { monthParam, PAGE_STEP, pageSizeParam, stringParam, withQuery } from "@/
 import { categoryRefs } from "@/components/common/options";
 import { listAccounts, listCategories, listTransactions, transactionTotals } from "@/lib/data/queries";
 import { toTxnView } from "@/lib/data/views";
+import { groupBankOperations } from "@/lib/domain/bank-operations";
 import { addMonthsToKey, endOfMonth, monthKey, monthLabel, startOfMonth, todayISO } from "@/lib/domain/dates";
 import { TransactionFilters } from "./TransactionFilters";
 import { TransactionList } from "./TransactionList";
@@ -31,6 +32,9 @@ export async function TransactionsView({ searchParams }: { searchParams: Promise
     transactionTotals(filter),
   ]);
   const txns = rows.slice(0, limit);
+  // Bank operations stand for the rows they paid (#144); with a category or text filter only some of
+  // them may be listed, so the rows stay apart rather than showing a partial total.
+  const shown = categoryId || q ? txns : groupBankOperations(txns);
   const hasMore = rows.length > limit;
   const refs = accounts.filter((a) => !a.archived).map((a) => ({ id: a.id, name: a.name }));
   const catRefs = categoryRefs(categories);
@@ -60,7 +64,7 @@ export async function TransactionsView({ searchParams }: { searchParams: Promise
             action={<PeriodNav label={monthLabel(month, true)} prevHref={nav(addMonthsToKey(month, -1))} nextHref={nav(addMonthsToKey(month, 1))} />}
             padding="none"
           >
-            <TransactionList items={txns.map((t) => toTxnView(t, accounts, categories, members))} accounts={refs} categories={catRefs} emptyTitle={`Nessun movimento a ${monthLabel(month, true)}`} />
+            <TransactionList items={shown.map((t) => toTxnView(t, accounts, categories, members))} accounts={refs} categories={catRefs} emptyTitle={`Nessun movimento a ${monthLabel(month, true)}`} />
             {hasMore && (
               <div className="flex justify-center border-t border-border p-4">
                 <Link

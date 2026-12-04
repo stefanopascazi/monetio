@@ -5,6 +5,7 @@ import { Accordion, Amount, EmptyState } from "@monetio/ui";
 import { Receipt } from "lucide-react";
 import type { NamedRef } from "@/components/common/options";
 import type { TxnView } from "@/lib/data/views";
+import { BankOperationDetails } from "./BankOperationDetails";
 import { TransactionDetails } from "./TransactionDetails";
 import { TransactionTitle } from "./TransactionTitle";
 
@@ -40,7 +41,11 @@ export function TransactionList({ items, accounts, categories, showAccount = tru
             )}
           </span>
         ),
-        content: open.includes(t.id) ? <TransactionDetails t={t} accounts={accounts} categories={categories} onDone={() => setOpen([])} /> : null,
+        content: !open.includes(t.id) ? null : t.bankItems ? (
+          <BankOperationDetails t={t} accounts={accounts} categories={categories} />
+        ) : (
+          <TransactionDetails t={t} accounts={accounts} categories={categories} onDone={() => setOpen([])} />
+        ),
       }))}
     />
   );

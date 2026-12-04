@@ -89,6 +89,9 @@ export function mapTransaction(r: Row): Transaction {
     skipEstimates: Boolean(r.skip_estimates),
     inferredFrom: r.inferred_from == null ? null : num(r.inferred_from),
     bankBookedOn: str(r.bank_booked_on),
+    bankRef: str(r.bank_ref),
+    bankBatchRef: str(r.bank_batch_ref),
+    bankDescription: str(r.bank_description),
   };
 }
 

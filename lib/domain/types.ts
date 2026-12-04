@@ -78,6 +78,12 @@ export interface Transaction {
   inferredFrom: number | null;
   /** Day the bank booked it, when it came from the bank; `bookedOn` is the day it was made (#133). */
   bankBookedOn: ISODate | null;
+  /** Bank movement reconciled with this row alone (#144); optional for rows built in memory. */
+  bankRef?: string | null;
+  /** Bank movement that paid this row together with others (cumulative payment). */
+  bankBatchRef?: string | null;
+  /** The bank's own text for the movement, kept when it was matched to an expectation. */
+  bankDescription?: string | null;
 }
 
 export interface RecurringRule {
