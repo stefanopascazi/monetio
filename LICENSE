@@ -1,0 +1,45 @@
+Copyright (c) 2026 Stefano Pascazi. All rights reserved.
+
+MonetIO - Proprietary Software License
+
+This repository and all of its contents, including but not limited to source
+code, database migrations, scripts, documentation, design system, graphics and
+user interface texts (the "Software"), are the exclusive property of the
+copyright holder and are protected by copyright law and international treaties.
+
+The Software is made publicly visible for reference only. Visibility of the
+source code does not grant any license or right to it.
+
+Without the prior written permission of the copyright holder, you may NOT:
+
+  1. copy, reproduce or download the Software, in whole or in part, except as
+     strictly required to view it through the hosting platform;
+  2. modify, adapt, translate or create derivative works based on the Software;
+  3. distribute, publish, sublicense, sell, rent, lend or otherwise make the
+     Software available to third parties;
+  4. use, run, deploy or host the Software, or any part of it, for any purpose,
+     whether personal, commercial or non-commercial, including offering it as
+     a service over a network;
+  5. use the Software, in whole or in part, to train, fine-tune or evaluate
+     machine learning or artificial intelligence models;
+  6. remove or alter this notice or any proprietary notice in the Software.
+
+Forking the repository on the hosting platform, where the platform's terms of
+service allow it, grants no rights beyond those terms and does not authorize
+any of the actions listed above.
+
+Third-party components included in or used by the Software remain subject to
+their own licenses.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF
+OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+Any use not expressly authorized in writing is prohibited and may be pursued
+under applicable law, including Italian Law No. 633 of 22 April 1941 on
+copyright.
+
+Requests for permission: open an issue on the repository or contact the
+copyright holder through their GitHub profile.
