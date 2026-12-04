@@ -46,16 +46,33 @@ export function withoutObjects(entries: DataEntry[], schema: string, names: stri
   return entries.filter((e) => e.schema !== schema || !names.includes(e.name));
 }
 
-/** Rows in the COPY blocks of a `pg_restore --data-only --file=-` script. */
-export function copyRowCount(sql: string): number {
-  let rows = 0;
-  let inCopy = false;
+export interface CopyBlock {
+  schema: string;
+  table: string;
+  /** Columns named in the COPY header, in dump order. */
+  columns: string[];
+  rows: number;
+}
+
+// pg_dump quotes identifiers only when needed: "Name" -> Name, "a""b" -> a"b.
+const unquote = (name: string) => (name.startsWith('"') && name.endsWith('"') ? name.slice(1, -1).replace(/""/g, '"') : name);
+
+const COPY_HEADER = /^COPY (.+?)\.(.+?) \((.*)\) FROM stdin;$/;
+
+/** COPY blocks of a `pg_restore --data-only --file=-` script: target table, columns and row count. */
+export function copyBlocks(sql: string): CopyBlock[] {
+  const blocks: CopyBlock[] = [];
+  let current: CopyBlock | null = null;
   for (const line of sql.split(/\r?\n/)) {
-    if (!inCopy) inCopy = /^COPY .* FROM stdin;$/.test(line);
-    else if (line === "\\.") inCopy = false;
-    else rows++;
+    if (!current) {
+      const m = COPY_HEADER.exec(line);
+      if (m) current = { schema: unquote(m[1]), table: unquote(m[2]), columns: m[3].split(", ").map(unquote), rows: 0 };
+    } else if (line === "\\.") {
+      blocks.push(current);
+      current = null;
+    } else current.rows++;
   }
-  return rows;
+  return blocks;
 }
 
 /** Content of the file passed to `pg_restore --use-list`. */

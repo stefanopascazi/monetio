@@ -16,9 +16,10 @@ import { connect } from "./connect.ts";
 import { MIGRATION_LOCK_KEY } from "./deploy-guard.ts";
 import { confirmationMatches, describeTarget, fileFormat, parseRestoreArgs } from "./restore/args.ts";
 import { backupAgeHours, parseBackupListing, pickBackup } from "./restore/backups.ts";
+import { checkAuthTables, describeTables } from "./restore/auth-compat.ts";
 import { loadScript, qualified } from "./restore/load-script.ts";
 import { parseMigrationRows, planMigrations } from "./restore/migrations.ts";
-import { copyRowCount, dataEntries, dumpedSequences, dumpedTables, restoreList, SKIPPED_TABLES, stripUnsupportedSettings, withoutObjects } from "./restore/toc.ts";
+import { copyBlocks, dataEntries, dumpedSequences, dumpedTables, restoreList, SKIPPED_TABLES, stripUnsupportedSettings, withoutObjects } from "./restore/toc.ts";
 import { inspectTarget, publicTables, verifyRestore, wipePublic } from "./restore/target.ts";
 import { emptyReport, reportLine } from "./restore/report.ts";
 import { capture } from "./restore/tools.ts";
@@ -137,16 +138,14 @@ try {
 
   const target = await inspectTarget(sql);
   if (!target.authTables.includes("users")) throw new Error("Lo schema auth di destinazione non esiste: serve un progetto Supabase (o lo stack locale) con GoTrue avviato");
-  // Supabase keeps adding auth tables (features we do not use): skip the missing ones only when empty.
-  const missingAuth = dumpedTables(entries, "auth").filter((t) => !target.authTables.includes(t));
-  const withRows: string[] = [];
-  for (const table of missingAuth) {
-    const rows = copyRowCount(await capture("pg_restore", ["--data-only", "--schema=auth", `--table=${table}`, "--file=-", file]));
-    if (rows > 0) withRows.push(`${table} (${rows} righe)`);
-  }
-  if (withRows.length) throw new Error(`Tabelle auth del backup assenti nella destinazione: ${withRows.join(", ")}. GoTrue di destinazione più vecchio del backup?`);
-  if (missingAuth.length) console.warn(`Tabelle auth vuote assenti nella destinazione, saltate: ${missingAuth.join(", ")}`);
-  entries = withoutObjects(entries, "auth", [...missingAuth, ...dumpedSequences(entries, "auth").filter((s) => !target.authSequences.includes(s))]);
+  // Supabase keeps upgrading GoTrue (tables and columns for features we do not use): leave out the ones the
+  // target lacks only when the backup holds no rows for them.
+  const dumped = dumpedTables(entries, "auth");
+  const authBlocks = copyBlocks(await capture("pg_restore", ["--data-only", "--schema=auth", "--file=-", file])).filter((b) => dumped.includes(b.table));
+  const auth = checkAuthTables(authBlocks, target.authColumns);
+  if (auth.blocking.length) throw new Error(`Tabelle auth del backup incompatibili con la destinazione: ${describeTables(auth.blocking, auth.reasons)}. GoTrue di destinazione più vecchio del backup?`);
+  if (auth.skipped.length) console.warn(`Tabelle auth vuote incompatibili con la destinazione, saltate: ${describeTables(auth.skipped, auth.reasons)}`);
+  entries = withoutObjects(entries, "auth", [...auth.skipped, ...dumpedSequences(entries, "auth").filter((s) => !target.authSequences.includes(s))]);
   if (target.publicObjects > 0 && !options.reset) {
     throw new Error(`Lo schema public di destinazione non è vuoto (${target.publicObjects} oggetti). Per sovrascriverlo aggiungi --reset.`);
   }

@@ -52,6 +52,8 @@ export interface TargetState {
   /** Our objects in public: 0 on a fresh Supabase project. */
   publicObjects: number;
   authTables: string[];
+  /** Columns of each auth table, to spot a GoTrue older than the backup's. */
+  authColumns: Record<string, string[]>;
   authSequences: string[];
 }
 
@@ -60,7 +62,19 @@ export async function inspectTarget(sql: Sql): Promise<TargetState> {
   const [{ n }] = await sql.unsafe<{ n: string }[]>(PUBLIC_OBJECTS);
   const auth = await sql<{ tablename: string }[]>`select tablename from pg_tables where schemaname = 'auth' order by tablename`;
   const seqs = await sql<{ relname: string }[]>`select relname from pg_class where relnamespace = 'auth'::regnamespace and relkind = 'S'`;
-  return { serverMajor: Math.floor(v / 10_000), publicObjects: Number(n), authTables: auth.map((r) => r.tablename), authSequences: seqs.map((r) => r.relname) };
+  // pg_attribute, not information_schema: the latter hides columns the role has no privilege on.
+  const cols = await sql<{ relname: string; columns: string[] }[]>`
+    select c.relname, array_agg(a.attname::text order by a.attnum) as columns
+    from pg_class c join pg_attribute a on a.attrelid = c.oid
+    where c.relnamespace = 'auth'::regnamespace and c.relkind in ('r','p') and a.attnum > 0 and not a.attisdropped
+    group by c.relname`;
+  return {
+    serverMajor: Math.floor(v / 10_000),
+    publicObjects: Number(n),
+    authTables: auth.map((r) => r.tablename),
+    authColumns: Object.fromEntries(cols.map((r) => [r.relname, r.columns])),
+    authSequences: seqs.map((r) => r.relname),
+  };
 }
 
 export async function wipePublic(sql: Sql) {

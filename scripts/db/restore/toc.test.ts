@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copyRowCount, dataEntries, dumpedSequences, dumpedTables, restoreList, stripUnsupportedSettings, withoutObjects } from "./toc.ts";
+import { copyBlocks,dataEntries, dumpedSequences, dumpedTables, restoreList, stripUnsupportedSettings, withoutObjects } from "./toc.ts";
 
 // Lines as printed by `pg_restore --list` for a worker backup.
 const TOC = [
@@ -58,14 +58,23 @@ describe("stripUnsupportedSettings", () => {
   });
 });
 
-describe("copyRowCount", () => {
-  it("counts rows across COPY blocks", () => {
-    const end = "\\.";
-    const sql = ["SET x = 1;", "COPY auth.a (id) FROM stdin;", "1", "2", end, "", "COPY auth.b (id) FROM stdin;", end, "COPY auth.c (id) FROM stdin;", "3", end].join("\n");
-    expect(copyRowCount(sql)).toBe(3);
+describe("copyBlocks", () => {
+  const end = "\\.";
+
+  it("reads table, columns and rows of each COPY block", () => {
+    const sql = ["SET x = 1;", "COPY auth.users (id, email) FROM stdin;", "1\ta", "2\tb", end, "", "COPY auth.sessions (id) FROM stdin;", end].join("\r\n");
+    expect(copyBlocks(sql)).toEqual([
+      { schema: "auth", table: "users", columns: ["id", "email"], rows: 2 },
+      { schema: "auth", table: "sessions", columns: ["id"], rows: 0 },
+    ]);
   });
 
-  it("is zero without data", () => {
-    expect(copyRowCount("SET x = 1;\n")).toBe(0);
+  it("unquotes identifiers pg_dump had to quote", () => {
+    const sql = ['COPY "auth"."Odd""Name" (id, "from") FROM stdin;', end].join("\n");
+    expect(copyBlocks(sql)).toEqual([{ schema: "auth", table: 'Odd"Name', columns: ["id", "from"], rows: 0 }]);
+  });
+
+  it("is empty without data", () => {
+    expect(copyBlocks("SET x = 1;\n")).toEqual([]);
   });
 });
