@@ -1,5 +1,5 @@
 import { Bell } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { unreadBadge } from "@/lib/notifications/inbox";
 
 /** Top bar bell: links to /notifiche, with the unread count (hidden at zero). */

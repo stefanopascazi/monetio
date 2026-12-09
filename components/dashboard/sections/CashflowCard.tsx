@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { Card, CashflowChart } from "@monetio/ui";
 import { DASHBOARD_MONTHS, loadDashboardFlows } from "../data";
 

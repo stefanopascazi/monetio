@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { Button, TextField } from "@monetio/ui";
 import type { StatementPeriod } from "@/lib/data/statement-period";
 

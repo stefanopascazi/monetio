@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 
 /** Previous/next links around a period label; hrefs are built by the caller. */
 export function PeriodNav({ label, prevHref, nextHref }: { label: string; prevHref: string | null; nextHref: string | null }) {

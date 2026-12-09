@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { Amount, Card, InlineConfirm } from "@monetio/ui";
 import { undoAutoMatch } from "@/app/actions/bank-matching";
 import { useToastAction } from "@/hooks/useToastAction";

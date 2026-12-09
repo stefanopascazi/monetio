@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { AccountCard, type AccountType } from "@monetio/ui";
 import { BALANCES_CLASS } from "@/lib/privacy/balance-privacy";
 import type { AccountBankBalances } from "@/lib/banking/connections";

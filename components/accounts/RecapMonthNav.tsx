@@ -1,5 +1,5 @@
 import { RotateCcw } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { PeriodNav } from "@/components/common/PeriodNav";
 
 export interface RecapMonthNavProps {

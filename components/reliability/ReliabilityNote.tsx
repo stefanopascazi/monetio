@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown, ChevronRight, ShieldAlert, ShieldCheck } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { useId, useState } from "react";
 import { cx } from "@monetio/ui";
 import { LEVEL_LABEL, type ReliabilityLevel } from "@/lib/domain/reliability";

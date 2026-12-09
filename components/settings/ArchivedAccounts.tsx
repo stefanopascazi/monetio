@@ -1,7 +1,7 @@
 "use client";
 
 import { RotateCcw } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { Amount, Button, Card } from "@monetio/ui";
 import { setAccountArchived } from "@/app/actions/accounts";
 import { useToastAction } from "@/hooks/useToastAction";

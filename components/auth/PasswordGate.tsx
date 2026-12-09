@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Skeleton } from "@monetio/ui";
 import { adoptSession, exchangeCode, hasSession } from "@/app/actions/session";

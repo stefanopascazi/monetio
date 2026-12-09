@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { Unlink } from "lucide-react";
 import { Badge, Card, InlineConfirm, type SelectOption } from "@monetio/ui";
 import { removeBankConnection } from "@/app/actions/bank-links";

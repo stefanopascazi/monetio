@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { Amount, Badge, Button, Card } from "@monetio/ui";
 import { matchBankMovements, rejectBankMatch } from "@/app/actions/bank-matching";
 import { useToastAction } from "@/hooks/useToastAction";

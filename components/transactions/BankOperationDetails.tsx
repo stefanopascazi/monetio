@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import type { NamedRef } from "@/components/common/options";
 import { extendHref } from "@/components/matching/match-links";
 import type { TxnView } from "@/lib/data/views";

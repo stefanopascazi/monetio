@@ -1,5 +1,5 @@
 import { ArrowUpRight, Info } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 
 /** "Da dove arriva": origin sentence, actual amount note and link to the source. */
 export function RecapOrigin({ text, href, note, confirmed }: { text: string; href?: string; note?: string | null; confirmed?: boolean }) {
