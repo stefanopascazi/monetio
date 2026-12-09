@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { Card, EmptyState } from "@monetio/ui";
 import { History } from "lucide-react";
 import { getContext } from "@/lib/data/context";

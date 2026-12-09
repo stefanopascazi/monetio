@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { Badge, Card } from "@monetio/ui";
 import { loadBankMatching } from "@/lib/data/bank-matching";
 

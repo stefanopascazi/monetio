@@ -6,7 +6,7 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/login")).toBe(true);
     expect(isPublicPath("/auth/callback")).toBe(true);
     expect(isPublicPath("/api/cron/sync")).toBe(true);
-    expect(isPublicPath("/api/health")).toBe(true);
+    expect(isPublicPath("/api/health")).toBe(false);
     expect(isPublicPath("/api/debug/sentry")).toBe(true);
     expect(isPublicPath("/privacy")).toBe(true);
     expect(isPublicPath("/terms-of-use")).toBe(true);

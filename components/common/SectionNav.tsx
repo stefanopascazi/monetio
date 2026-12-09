@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { usePathname } from "next/navigation";
 import { cx } from "@monetio/ui";
 import { activeSectionTab, type SectionTab } from "./section-tabs";

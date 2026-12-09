@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowLeftRight, CalendarClock, ChartLine, DatabaseZap, Landmark, LayoutDashboard, Link2 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { BottomNav, type LinkLikeProps } from "@monetio/ui";

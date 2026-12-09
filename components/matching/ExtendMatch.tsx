@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { useState } from "react";
 import { Amount, Card } from "@monetio/ui";
 import { extendBankMatch } from "@/app/actions/bank-matching";

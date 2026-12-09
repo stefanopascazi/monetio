@@ -1,5 +1,5 @@
 import { CircleUserRound } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import type { ReactNode } from "react";
 import { SETTINGS_HOME } from "@/components/settings/settings-tabs";
 import { BalancePrivacyToggle } from "./BalancePrivacyToggle";

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { Card } from "@monetio/ui";
 import { TransactionList } from "@/components/transactions/TransactionList";
 import { getContext } from "@/lib/data/context";

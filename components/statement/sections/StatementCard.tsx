@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { Card } from "@monetio/ui";
 import { PeriodNav } from "@/components/common/PeriodNav";
 import { withQuery } from "@/lib/data/params";

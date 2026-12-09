@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import type { LegalDocument } from "@/lib/legal/types";
 import { LegalSectionBlock } from "./LegalSectionBlock";
 

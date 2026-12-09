@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/common/AppLink";
 import { Card, CategoryDonut } from "@monetio/ui";
 import { donutMonth } from "@/lib/data/dashboard";
 import { categorySlices } from "@/lib/data/flows";
