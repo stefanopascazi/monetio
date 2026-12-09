@@ -66,7 +66,7 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
     },
 
     async loadExisting(accountId, from) {
-      const [txns, reviews] = await Promise.all([
+      const [txns, reviews, fees] = await Promise.all([
         sql`
           select t.id, t.booked_on, t.amount_cents, t.description, coalesce(t.bank_ref, t.bank_batch_ref) as bank_ref, t.counterpart_account_id,
                  (t.recurring_rule_id is not null or t.contribution_rule_id is not null) as from_rule, t.category_id,
@@ -76,6 +76,11 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
           left join recurring_rules r on r.id = t.recurring_rule_id
           where t.account_id = ${accountId} and t.booked_on >= ${from} and t.parent_transaction_id is null`,
         sql`select bank_ref from bank_sync_reviews where account_id = ${accountId}`,
+        // Fee rows of payments (#160), paired with the bank's fee movements after matching.
+        sql`
+          select id, parent_transaction_id, booked_on, amount_cents, coalesce(bank_ref, bank_batch_ref) as bank_ref
+          from transactions
+          where account_id = ${accountId} and booked_on >= ${from} and parent_transaction_id is not null`,
       ]);
       const target = await sql`select household_id from accounts where id = ${accountId}`;
       const virtual = target.length ? await loadVirtualCandidates(sql, target[0].household_id, accountId, from) : [];
@@ -96,6 +101,7 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
           ...virtual,
         ],
         reviewRefs: reviews.map((r) => r.bank_ref),
+        fees: fees.map((f) => ({ id: f.id, parentId: f.parent_transaction_id, bookedOn: iso(f.booked_on), amountCents: Number(f.amount_cents), bankRef: f.bank_ref })),
       };
     },
 

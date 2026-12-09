@@ -7,6 +7,7 @@ import type { BalanceResource, TransactionResource } from "../enable-banking/typ
 import { createMatcher } from "../../import/matches.ts";
 import { virtualEntries } from "../reconcile/expectations.ts";
 import { type OwnBankRow, PAIR_WINDOW_DAYS, pairTransfers } from "../reconcile/pairing.ts";
+import { type FeeRow, pairFees } from "../reconcile/fees.ts";
 import { buildProfiles, type HistoryRow } from "../reconcile/profiles.ts";
 import { type LooseRow, type Merge, REMATCH_DAYS, rematchLoose, takenIds } from "../reconcile/rematch.ts";
 import { nameStopWords } from "../reconcile/text.ts";
@@ -39,8 +40,8 @@ export type SyncClient = {
 };
 
 export type SyncStore = {
-  /** Movements of the account from a date, and bank refs already queued for review. */
-  loadExisting(accountId: string, from: ISODate): Promise<{ candidates: Candidate[]; reviewRefs: string[] }>;
+  /** Movements of the account from a date, bank refs already queued for review, and fee rows of payments (#160). */
+  loadExisting(accountId: string, from: ISODate): Promise<{ candidates: Candidate[]; reviewRefs: string[]; fees?: FeeRow[] }>;
   /** Household account IBANs and member names: identity evidence for the matcher (#144). */
   loadMatchContext?(target: SyncTarget): Promise<MatchFacts>;
   /** Plain bank rows of the account from a date (no rule, no transfer), re-matched on each sync. */
@@ -167,7 +168,7 @@ export async function planSync(
     .sort((a, b) => a.bookedOn.localeCompare(b.bookedOn));
   // Stored rows imported before their expectation existed are re-matched too: candidates reach back as far.
   const looseFrom = store.loadLooseRows ? maxDate(addDays(start, -REMATCH_DAYS), floor) : start;
-  const [{ candidates, reviewRefs }, loose] = await Promise.all([
+  const [{ candidates, reviewRefs, fees = [] }, loose] = await Promise.all([
     store.loadExisting(target.accountId, addDays(looseFrom < from ? looseFrom : from, -RULE_WINDOW_DAYS)),
     store.loadLooseRows ? store.loadLooseRows(target.accountId, looseFrom) : Promise.resolve([] as LooseRow[]),
   ]);
@@ -176,8 +177,9 @@ export async function planSync(
     movements.length || loose.length ? await Promise.all([store.loadCategoryHints?.(target) ?? null, store.loadMatchContext?.(target) ?? null]) : [null, null];
   const ctx = matchContext(facts, hints);
   const matched = matchMovements(movements, candidates, reviewRefs, ctx);
-  const merges = rematchLoose(loose, candidates, ctx, takenIds(matched));
-  const entered = enterReviews(matched);
+  const rematched = rematchLoose(loose, candidates, ctx, takenIds(matched));
+  // Fee movements of the payments reconciled above go to their fee rows, before any other use.
+  const { decisions: entered, merges } = pairFees(fees, candidates, enterReviews(matched), rematched, loose);
   const pairRows = entered.some((d) => d.type === "insert") && store.loadPairRows ? await store.loadPairRows(target, addDays(start, -PAIR_WINDOW_DAYS)) : [];
   const paired = pairRows.length
     ? pairTransfers(entered, pairRows, { accountId: target.accountId, accountIban: facts?.ownIban ?? null, accountByIban: facts ? new Map(facts.ibans) : undefined, names: facts ? nameStopWords(facts.names) : undefined })
@@ -215,10 +217,11 @@ export async function planRematch(
 ): Promise<{ merges: Merge[]; virtuals: Record<string, DueEntry> }> {
   if (!store.loadLooseRows) return { merges: [], virtuals: {} };
   const looseFrom = maxDate(addDays(today, -REMATCH_DAYS), syncFloor(target));
-  const [{ candidates }, loose] = await Promise.all([store.loadExisting(target.accountId, addDays(looseFrom, -RULE_WINDOW_DAYS)), store.loadLooseRows(target.accountId, looseFrom)]);
+  const [{ candidates, fees = [] }, loose] = await Promise.all([store.loadExisting(target.accountId, addDays(looseFrom, -RULE_WINDOW_DAYS)), store.loadLooseRows(target.accountId, looseFrom)]);
   if (!loose.length) return { merges: [], virtuals: {} };
   const [hints, facts] = await Promise.all([store.loadCategoryHints?.(target) ?? null, store.loadMatchContext?.(target) ?? null]);
-  return { merges: rematchLoose(loose, candidates, matchContext(facts, hints)), virtuals: virtualEntries(candidates) };
+  const { merges } = pairFees(fees, candidates, [], rematchLoose(loose, candidates, matchContext(facts, hints)), loose);
+  return { merges, virtuals: virtualEntries(candidates) };
 }
 
 /** Available minus booked balance (the bank's, else MonetIO's after the sync); null when unknown. */

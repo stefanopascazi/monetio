@@ -120,6 +120,26 @@ describe("planRematch", () => {
     expect(store.loadLooseRows).toHaveBeenCalledWith("acc1", "2026-10-30");
     expect(await planRematch(target, { loadExisting: store.loadExisting }, "2026-12-04")).toEqual({ merges: [], virtuals: {} });
   });
+
+  it("merges a stored fee movement into the fee row of a reconciled payment (#160)", async () => {
+    const payment = { id: "p1", bookedOn: "2026-12-03" as const, amountCents: -4646, description: "Tasse", fromRule: true, bankRef: "b1", counterpartId: null };
+    const store = {
+      loadExisting: vi.fn(async () => ({ candidates: [payment], reviewRefs: [], fees: [{ id: "f1", parentId: "p1", bookedOn: "2026-12-03" as const, amountCents: -90, bankRef: null }] })),
+      loadLooseRows: vi.fn(async () => [{ id: "row", movement: { ref: "b2", bookedOn: "2026-12-04" as const, amountCents: -90, description: "Commissioni", counterpartyIban: null }, categoryId: null }]),
+    };
+    expect((await planRematch(target, store, "2026-12-09")).merges).toMatchObject([{ rowId: "row", transactionIds: ["f1"] }]);
+  });
+});
+
+describe("planSync fees", () => {
+  it("reconciles the bank's fee movement with the fee row of the payment matched in the same sync (#160)", async () => {
+    const tx = (id: string, amount: string, info: string) => ({ entry_reference: id, booking_date: "2026-12-04", credit_debit_indicator: "DBIT", transaction_amount: { amount, currency: "EUR" }, remittance_information: [info] });
+    const client = { getBalances: vi.fn(async () => []), getTransactions: vi.fn(async () => [tx("b1", "46.46", "Agenzia Entrate"), tx("b2", "0.90", "Commissioni")]) };
+    const payment = { id: "p1", bookedOn: "2026-12-03" as const, amountCents: -4646, description: "Agenzia Entrate", fromRule: true, bankRef: null, counterpartId: null };
+    const store = { loadExisting: vi.fn(async () => ({ candidates: [payment], reviewRefs: [], fees: [{ id: "f1", parentId: "p1", bookedOn: "2026-12-03" as const, amountCents: -90, bankRef: null }] })) };
+    const plan = await planSync({ ...target, syncFrom: "2026-12-01", lastSyncedAt: new Date("2026-12-05T06:00:00Z") }, client as never, store);
+    expect(plan.decisions.map((d) => (d.type === "reconcile" ? d.transactionIds : d.type))).toEqual([["p1"], ["f1"]]);
+  });
 });
 
 describe("matchContext", () => {
