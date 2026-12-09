@@ -32,7 +32,7 @@ export type Candidate = {
 export type ReviewReason = "amount_differs" | "possible_duplicate" | "ambiguous";
 
 /** Evidence behind a match, shown to the user. */
-export type MatchReason = "exact_amount" | "close_amount" | "same_day" | "close_date" | "iban" | "text" | "category" | "batch" | "history";
+export type MatchReason = "exact_amount" | "close_amount" | "same_day" | "close_date" | "iban" | "text" | "category" | "batch" | "history" | "fee";
 
 export type Decision =
   | { type: "skip"; movement: BankMovement }

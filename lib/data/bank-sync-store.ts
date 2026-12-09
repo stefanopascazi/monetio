@@ -38,7 +38,7 @@ function ruleSchedule(rule: unknown): "auto" | "due" | "estimate" | null {
 export function createPreviewSyncStore(supabase: Client): Pick<SyncStore, "loadExisting" | "loadCategoryHints" | "loadMatchContext"> {
   return {
     async loadExisting(accountId: string, from: ISODate) {
-      const [txns, reviews] = await Promise.all([
+      const [txns, reviews, fees] = await Promise.all([
         readPages((a, b) =>
           supabase
             .from("transactions")
@@ -50,6 +50,17 @@ export function createPreviewSyncStore(supabase: Client): Pick<SyncStore, "loadE
             .range(a, b),
         ),
         readPages((a, b) => supabase.from("bank_sync_reviews").select("bank_ref").eq("account_id", accountId).order("id").range(a, b)),
+        // Fee rows of payments (#160), paired with the bank's fee movements after matching.
+        readPages((a, b) =>
+          supabase
+            .from("transactions")
+            .select("id, parent_transaction_id, booked_on, amount_cents, bank_ref, bank_batch_ref")
+            .eq("account_id", accountId)
+            .gte("booked_on", from)
+            .not("parent_transaction_id", "is", null)
+            .order("id")
+            .range(a, b),
+        ),
       ]);
       return {
         candidates: txns.map((t) => ({
@@ -65,6 +76,13 @@ export function createPreviewSyncStore(supabase: Client): Pick<SyncStore, "loadE
           ruleRef: ruleRef(t.recurring_rule_id, t.contribution_rule_id),
         })),
         reviewRefs: reviews.map((r) => r.bank_ref),
+        fees: fees.map((f) => ({
+          id: f.id,
+          parentId: f.parent_transaction_id as string,
+          bookedOn: f.booked_on as ISODate,
+          amountCents: Number(f.amount_cents),
+          bankRef: f.bank_ref ?? f.bank_batch_ref,
+        })),
       };
     },
 

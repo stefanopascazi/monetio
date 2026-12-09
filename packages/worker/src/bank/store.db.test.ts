@@ -216,6 +216,37 @@ describe.skipIf(!sql)("bank sync store re-matching (#144)", () => {
   });
 });
 
+describe.skipIf(!sql)("bank sync store fee rows (#160)", () => {
+  it("loads the fee row of a reconciled payment and merges the bank's fee movement into it", async () => {
+    await withAccount(async (tx, { hh, acc }) => {
+      const [{ id: user }] = await tx<{ id: string }[]>`select id from auth.users limit 1`;
+      const [{ id: conn }] = await tx<{ id: string }[]>`
+        insert into bank_connections (user_id, household_id, aspsp_name, aspsp_country, session_id_sealed, valid_until)
+        values (${user}, ${hh}, 'Banca', 'IT', 'v1.a.b.c', now() + interval '1 day') returning id`;
+      const [{ id: ba }] = await tx<{ id: string }[]>`insert into bank_accounts (connection_id, uid, account_id, sync_confirmed_at) values (${conn}, 'u-acc', ${acc}, now()) returning id`;
+      const [{ id: pay }] = await tx<{ id: string }[]>`
+        insert into transactions (household_id, account_id, kind, status, source, amount_cents, booked_on, description, bank_ref)
+        values (${hh}, ${acc}, 'expense', 'booked', 'rule', -4646, '2026-12-03', 'Tasse', 'bank-p') returning id`;
+      const [{ id: fee }] = await tx<{ id: string }[]>`
+        insert into transactions (household_id, account_id, kind, status, source, amount_cents, booked_on, description, parent_transaction_id)
+        values (${hh}, ${acc}, 'expense', 'booked', 'rule', -90, '2026-12-03', 'Spese', ${pay}) returning id`;
+      const [{ id: row }] = await tx<{ id: string }[]>`
+        insert into transactions (household_id, account_id, kind, status, source, amount_cents, booked_on, description, bank_ref)
+        values (${hh}, ${acc}, 'expense', 'booked', 'bank', -90, '2026-12-04', 'Commissioni', 'bank-f') returning id`;
+      const store = createPostgresBankSyncStore(tx as unknown as Sql);
+      const { candidates, fees } = await store.loadExisting(acc, "2026-12-01");
+      expect(candidates.map((c) => c.id)).not.toContain(fee);
+      expect(fees).toEqual([{ id: fee, parentId: pay, bookedOn: "2026-12-03", amountCents: -90, bankRef: null }]);
+
+      const target = { bankAccountId: ba, uid: "u-acc", userId: user, householdId: hh, accountId: acc, openingDate: "2026-01-01" as const, syncFrom: null, lastSyncedAt: null, connectionCreatedAt: new Date() };
+      const loose = await store.loadLooseRows!(acc, "2026-12-01");
+      await store.apply(target, [], {}, [{ rowId: row, source: "row", movement: loose[0].movement, transactionIds: [fee] }]);
+      const after = await tx`select id, bank_ref from transactions where household_id = ${hh} order by amount_cents`;
+      expect(after.map((r) => [r.id, r.bank_ref])).toEqual([[pay, "bank-p"], [fee, "bank-f"]]);
+    });
+  });
+});
+
 describe.skipIf(!sql)("link_bank_row (#144)", () => {
   it("lets a member merge a bank row into the payment just recorded, and refuses foreign rows", async () => {
     await withAccount(async (tx, { hh, acc }) => {

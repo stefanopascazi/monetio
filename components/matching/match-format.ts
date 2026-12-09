@@ -29,6 +29,7 @@ export const REASON_LABEL: Record<MatchReason, string> = {
   category: "Stessa categoria",
   batch: "Pagamento cumulativo",
   history: "Come le volte scorse",
+  fee: "Commissione del pagamento",
 };
 
 export type ManualSummary = {
