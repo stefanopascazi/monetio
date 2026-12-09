@@ -4,6 +4,8 @@ import type { Job } from "./types.ts";
 
 /** Resolved alerts and events are kept this long for the console. */
 export const ALERTS_RETENTION_DAYS = 90;
+/** Clean stops only matter for the restart that follows them. */
+export const CLEAN_STOPS_RETENTION_DAYS = 7;
 
 export interface VpsAlertStore {
   load(now: Date): Promise<Omit<AlertInput, "now">>;
@@ -51,11 +53,15 @@ export function createPostgresVpsAlertStore(sql: Sql | TransactionSql): VpsAlert
         select case when count(*) >= 24 then avg(net_rx_bytes + net_tx_bytes) end as avg
         from vps_metrics_hourly where hour > now() - interval '7 days'`;
       const open = await sql<{ kind: ThresholdKind }[]>`select kind from vps_alerts where resolved_at is null`;
+      // A clean stop is always after the anchor sample; the extra day only covers clock skew.
+      const stops = await sql<{ worker_started_at: Date }[]>`
+        select worker_started_at from worker_clean_stops where stopped_at > ${rows[0]?.sampled_at ?? cutoff}::timestamptz - interval '1 day'`;
       return {
         settings: { ...settings, cpu_pct: Number(settings.cpu_pct), ram_pct: Number(settings.ram_pct), swap_pct: Number(settings.swap_pct), disk_pct: Number(settings.disk_pct), traffic_factor: Number(settings.traffic_factor) },
         evaluatedUntil,
         hourlyTrafficAvg: traffic?.avg == null ? null : Number(traffic.avg),
         openKinds: open.map((o) => o.kind),
+        cleanStops: stops.map((s) => s.worker_started_at),
         samples: rows.map((r) => ({
           sampledAt: r.sampled_at,
           cpuPct: r.cpu_pct === null ? null : Number(r.cpu_pct),
@@ -95,6 +101,7 @@ export function createPostgresVpsAlertStore(sql: Sql | TransactionSql): VpsAlert
         }
         if (decision.evaluatedUntil) await tx`update vps_alert_state set evaluated_until = ${decision.evaluatedUntil} where id`;
         await tx`delete from vps_alerts where resolved_at < now() - make_interval(days => ${ALERTS_RETENTION_DAYS})`;
+        await tx`delete from worker_clean_stops where stopped_at < now() - make_interval(days => ${CLEAN_STOPS_RETENTION_DAYS})`;
 
         if (!settings.push_enabled || !pushes.length) return 0;
         let queued = 0;

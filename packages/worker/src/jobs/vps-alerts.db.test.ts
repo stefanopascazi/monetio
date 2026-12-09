@@ -25,6 +25,7 @@ async function withSysadmin(fn: (tx: TransactionSql, as: (user: string) => Promi
       await tx`delete from vps_metrics`;
       await tx`delete from vps_metrics_hourly`;
       await tx`delete from vps_alerts`;
+      await tx`delete from worker_clean_stops`;
       await tx`update vps_alert_state set evaluated_until = null where id`;
       await tx`delete from vps_alert_settings`;
       await tx`insert into vps_alert_settings default values`;
@@ -94,5 +95,27 @@ describe.skipIf(!sql)("vps alerts store", () => {
       expect(n).toBe(0);
     });
   });
-});
 
+  it("raises a crash push for a same-release restart only without a clean stop", async () => {
+    await withSysadmin(async (tx) => {
+      const store = createPostgresVpsAlertStore(tx);
+      await samples(tx, 10, 3, 50, "2026-11-24T00:00:00Z");
+      await samples(tx, 2, 0, 50, "2026-11-25T00:00:00Z");
+      await tx`update vps_alert_state set evaluated_until = now() - interval '4 minutes'`;
+      const events = async () => {
+        const loaded = await store.load(new Date());
+        return evaluateAlerts({ ...loaded, now: new Date() }).events.map((e) => e.kind);
+      };
+      expect(await events()).toEqual(["worker_restart"]);
+      await tx`insert into worker_clean_stops (worker_started_at) values ('2026-11-24T00:00:00Z')`;
+      expect(await events()).toEqual([]);
+
+      // Old clean stops are purged by apply.
+      await tx`insert into worker_clean_stops (worker_started_at, stopped_at) values ('2026-10-01T00:00:00Z', now() - interval '8 days')`;
+      const loaded = await store.load(new Date());
+      await store.apply(evaluateAlerts({ ...loaded, now: new Date() }), loaded.settings);
+      const [{ n }] = await tx`select count(*)::int as n from worker_clean_stops`;
+      expect(n).toBe(1);
+    });
+  });
+});

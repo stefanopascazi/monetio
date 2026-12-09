@@ -18,7 +18,7 @@ const sample = (minutesAgo: number, diskPct = 54): AlertSample => ({
 
 function store(loaded: Partial<Omit<AlertInput, "now">>): VpsAlertStore & { apply: ReturnType<typeof vi.fn> } {
   return {
-    load: vi.fn(async () => ({ settings, samples: [sample(1), sample(0)], evaluatedUntil: sample(0).sampledAt, hourlyTrafficAvg: null, openKinds: [], ...loaded })),
+    load: vi.fn(async () => ({ settings, samples: [sample(1), sample(0)], evaluatedUntil: sample(0).sampledAt, hourlyTrafficAvg: null, openKinds: [], cleanStops: [], ...loaded })),
     apply: vi.fn(async () => 2),
   };
 }

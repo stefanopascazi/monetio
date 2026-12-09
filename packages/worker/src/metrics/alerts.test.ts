@@ -12,7 +12,7 @@ function s(minutesAgo: number, o: Partial<AlertSample> = {}): AlertSample {
 /** One sample a minute for `count` minutes up to now, shaped by `o`. */
 const run = (count: number, o: (i: number) => Partial<AlertSample> = () => ({})) => Array.from({ length: count }, (_, i) => s(count - 1 - i, o(i)));
 
-const input = (o: Partial<AlertInput>): AlertInput => ({ now: NOW, settings, samples: run(20), evaluatedUntil: new Date(NOW.getTime() - 60_000), hourlyTrafficAvg: 60_000, openKinds: [], ...o });
+const input = (o: Partial<AlertInput>): AlertInput => ({ now: NOW, settings, samples: run(20), evaluatedUntil: new Date(NOW.getTime() - 60_000), hourlyTrafficAvg: 60_000, openKinds: [], cleanStops: [], ...o });
 
 describe("evaluateAlerts — thresholds", () => {
   it("opens nothing on a quiet machine and moves the bookmark to the latest sample", () => {
@@ -71,6 +71,14 @@ describe("evaluateAlerts — events", () => {
     expect(evaluateAlerts(input({ samples: deploy, evaluatedUntil: s(2).sampledAt })).events).toEqual([]);
     const legacy = [s(2, { workerRelease: null }), s(1, { workerStartedAt: later, workerRelease: null })];
     expect(evaluateAlerts(input({ samples: legacy, evaluatedUntil: s(2).sampledAt })).events).toEqual([]);
+  });
+
+  it("raises no restart after a clean stop of the previous process", () => {
+    const later = new Date(NOW.getTime() - 60_000);
+    const planned = [s(2), s(1, { workerStartedAt: later })];
+    expect(evaluateAlerts(input({ samples: planned, evaluatedUntil: s(2).sampledAt, cleanStops: [START] })).events).toEqual([]);
+    // A clean stop of another process does not cover this restart.
+    expect(evaluateAlerts(input({ samples: planned, evaluatedUntil: s(2).sampledAt, cleanStops: [later] })).events.map((e) => e.kind)).toEqual(["worker_restart"]);
   });
 
   it("reports a reboot instead of the worker restart it causes", () => {

@@ -40,6 +40,8 @@ export interface AlertInput {
   /** Average traffic per hour over 7 days, null with less than a day of history. */
   hourlyTrafficAvg: number | null;
   openKinds: ThresholdKind[];
+  /** workerStartedAt of processes that stopped on a signal: their restart is planned, not a crash. */
+  cleanStops: Date[];
 }
 
 export interface AlertDecision {
@@ -114,6 +116,7 @@ function levels(input: AlertInput): Level[] {
 function events(input: AlertInput): AlertDecision["events"] {
   if (!input.evaluatedUntil) return [];
   const since = input.evaluatedUntil.getTime();
+  const cleanStops = new Set(input.cleanStops.map((d) => d.getTime()));
   const out: AlertDecision["events"] = [];
   for (let i = 1; i < input.samples.length; i++) {
     const prev = input.samples[i - 1]!;
@@ -123,8 +126,13 @@ function events(input: AlertInput): AlertDecision["events"] {
     if (gap > SILENCE_MS) out.push({ kind: "silence", at: cur.sampledAt, details: { from: prev.sampledAt.toISOString(), to: cur.sampledAt.toISOString(), minutes: Math.round(gap / 60_000) } });
     if (cur.uptimeS < prev.uptimeS) {
       out.push({ kind: "reboot", at: cur.sampledAt, details: { booted_at: new Date(cur.sampledAt.getTime() - cur.uptimeS * 1000).toISOString() } });
-    } else if (cur.workerStartedAt.getTime() !== prev.workerStartedAt.getTime() && cur.workerRelease !== null && cur.workerRelease === prev.workerRelease) {
-      // Same release restarted: a crash or an OOM kill, not a deploy.
+    } else if (
+      cur.workerStartedAt.getTime() !== prev.workerStartedAt.getTime() &&
+      cur.workerRelease !== null &&
+      cur.workerRelease === prev.workerRelease &&
+      !cleanStops.has(prev.workerStartedAt.getTime())
+    ) {
+      // Same release restarted without a clean stop: a crash or an OOM kill, not a deploy or a systemctl restart.
       out.push({ kind: "worker_restart", at: cur.sampledAt, details: { started_at: cur.workerStartedAt.toISOString(), release: cur.workerRelease } });
     }
   }

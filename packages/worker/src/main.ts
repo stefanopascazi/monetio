@@ -22,6 +22,7 @@ import { createJobs } from "./jobs/registry.ts";
 import { runJob } from "./jobs/run-job.ts";
 import { createPostgresJobRunStore } from "./jobs/runs.ts";
 import { createLogger, errorMessage } from "./logger.ts";
+import { createPostgresCleanStopWriter, recordCleanStop } from "./metrics/clean-stop.ts";
 import { createMetricsLoop, createPostgresSampleWriter } from "./metrics/loop.ts";
 import { createVpsSampler } from "./metrics/sampler.ts";
 import { createSchemaGate, migrationApplied, REQUIRED_MIGRATION } from "./schema.ts";
@@ -117,6 +118,7 @@ const deps = {
   schemaReady: createSchemaGate(REQUIRED_MIGRATION, migrationApplied(sql), log),
   runs: createPostgresJobRunStore(sql),
 };
+const startedAt = new Date(Date.now() - process.uptime() * 1000);
 const scheduler = createScheduler({ jobs, queue, tickMs: config.tickMs, runJob: (job) => runJob(job, deps) });
 // Machine metrics for the console (#104); only where /proc exists (the VPS, WSL), not on Windows or macOS.
 const metrics = existsSync("/proc/stat")
@@ -126,7 +128,7 @@ const metrics = existsSync("/proc/stat")
         statfs: (path) => statfs(path),
         rss: () => process.memoryUsage.rss(),
         now: () => new Date(),
-        startedAt: new Date(Date.now() - process.uptime() * 1000),
+        startedAt,
         release: WORKER_RELEASE ?? null,
       }),
       write: createPostgresSampleWriter(sql),
@@ -141,6 +143,8 @@ async function stop(signal: string) {
   metrics?.stop();
   shutdown.abort();
   await Promise.race([queue.idle(), new Promise((r) => setTimeout(r, SHUTDOWN_GRACE_MS))]);
+  // The restart that follows is planned (#156): no crash push for it.
+  await recordCleanStop(createPostgresCleanStopWriter(sql), startedAt, log);
   await Promise.all([sql.end({ timeout: 5 }), reporter.flush(2_000)]);
   process.exit(0);
 }
