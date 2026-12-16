@@ -14,6 +14,7 @@ import { createIntegrityCheckJob, createPostgresIntegrityStore } from "./integri
 import { createNotifyEventsJob } from "./notify-events.ts";
 import { createPostgresRollupStore, createVpsMetricsRollupJob } from "./vps-metrics-rollup.ts";
 import { createPostgresVpsAlertStore, createVpsAlertsJob } from "./vps-alerts.ts";
+import { createPostgresTrashPurgeStore, createTrashPurgeJob } from "./trash-purge.ts";
 import { createOutboxWriter } from "../notify/outbox.ts";
 import { listRecipients, loadSnapshot } from "../notify/snapshot.ts";
 import { createWebPushSender } from "../push/sender.ts";
@@ -39,6 +40,7 @@ export function createJobs(sql: Sql, config: WorkerConfig): Job[] {
   );
   jobs.push(createAdvisorPurgeJob(createPostgresAdvisorPurgeStore(sql)));
   jobs.push(createJobRunsPurgeJob(createPostgresJobRunStore(sql)));
+  jobs.push(createTrashPurgeJob(createPostgresTrashPurgeStore(sql)));
   jobs.push(createIntegrityCheckJob(createPostgresIntegrityStore(sql)));
   jobs.push(createVpsMetricsRollupJob(createPostgresRollupStore(sql)));
   jobs.push(createVpsAlertsJob(createPostgresVpsAlertStore(sql)));

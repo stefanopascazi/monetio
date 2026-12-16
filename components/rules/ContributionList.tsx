@@ -27,7 +27,7 @@ function Body({ c, accounts, categories, onDone }: { c: ContributionView; accoun
       <InlineConfirm
         triggerLabel="Elimina quota"
         triggerIcon={<Trash2 />}
-        message="Elimino la quota automatica? I versamenti già registrati restano."
+        message="Elimino la quota automatica? I versamenti già registrati restano; potrai recuperarla dal cestino per 30 giorni."
         confirmLabel="Elimina"
         onConfirm={() => run(() => deleteContribution(c.id), onDone)}
       />

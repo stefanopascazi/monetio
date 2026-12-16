@@ -120,14 +120,13 @@ export async function deleteTransaction(id: string): Promise<ActionState> {
   if (!isUUID(id)) return failure("Movimento non trovato.");
   await getContext();
   const supabase = await createClient();
-  const { data: current } = await supabase.from("transactions").select("transfer_group_id, parent_transaction_id").eq("id", id).maybeSingle();
+  const { data: current } = await supabase.from("transactions").select("parent_transaction_id").eq("id", id).maybeSingle();
   if (current?.parent_transaction_id) return failure(FEE_LOCKED);
-  // Fee rows of a bonifico/CBill/transfer are removed by the FK cascade.
-  const query = supabase.from("transactions").delete();
-  const { error } = current?.transfer_group_id ? await query.eq("transfer_group_id", current.transfer_group_id) : await query.eq("id", id);
-  if (error) return failure(dbErrorMessage(error));
+  // To the trash (#106) with the other transfer side and the fee rows.
+  const { error } = await supabase.rpc("trash_transaction", { p_id: id });
+  if (error) return failure(error.code === "P0002" ? "Movimento non trovato." : dbErrorMessage(error));
   refresh();
-  return success("Movimento eliminato.");
+  return success("Movimento spostato nel cestino.");
 }
 
 /** Turns a planned transaction into a booked one, dated today unless it is already past. */

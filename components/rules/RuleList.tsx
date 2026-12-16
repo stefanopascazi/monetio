@@ -48,7 +48,7 @@ function RuleBody({
       <InlineConfirm
         triggerLabel="Elimina ricorrenza"
         triggerIcon={<Trash2 />}
-        message="Elimino la ricorrenza? I movimenti già registrati restano."
+        message="Elimino la ricorrenza? I movimenti già registrati restano; potrai recuperarla dal cestino per 30 giorni."
         confirmLabel="Elimina"
         onConfirm={() => run(() => deleteRule(rule.id), onDone)}
       />
