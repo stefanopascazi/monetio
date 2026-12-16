@@ -17,7 +17,7 @@ export async function MonthRecapCard({ accountId, balanceCents, today, month, sp
     loadAccountMonthRecap(accountId, balanceCents, month),
     loadAgenda(),
     loadStatementRefs(),
-    listTransactions({ accountId, status: "planned", limit: 200 }),
+    listTransactions({ accountIds: [accountId], status: "planned", limit: 200 }),
   ]);
   const editing = {
     planned: Object.fromEntries(planned.map((t) => [t.id, toTxnView(t, accounts, categories, members)])),

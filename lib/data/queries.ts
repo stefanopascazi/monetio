@@ -38,7 +38,8 @@ export const listCategories = cache(async (): Promise<Category[]> => {
 });
 
 export interface TransactionFilter {
-  accountId?: string;
+  /** Selected accounts; empty or missing = all. */
+  accountIds?: string[];
   categoryId?: string;
   from?: ISODate;
   to?: ISODate;
@@ -75,7 +76,7 @@ async function withFees(supabase: Client, rows: Record<string, unknown>[]): Prom
 export async function listTransactions(f: TransactionFilter = {}): Promise<Transaction[]> {
   const [supabase, hh] = await Promise.all([createClient(), activeHouseholdId()]);
   let q = supabase.from("transactions").select("*").eq("household_id", hh).order("booked_on", { ascending: false }).order("id", { ascending: false });
-  if (f.accountId) q = q.eq("account_id", f.accountId);
+  if (f.accountIds?.length) q = q.in("account_id", f.accountIds);
   if (f.categoryId) q = q.eq("category_id", f.categoryId);
   if (f.from) q = q.gte("booked_on", f.from);
   if (f.to) q = q.lte("booked_on", f.to);
@@ -95,7 +96,7 @@ export async function transactionTotals(f: Omit<TransactionFilter, "limit"> = {}
       p_household: hh,
       p_from: f.from ?? null,
       p_to: f.to ?? null,
-      p_account: f.accountId ?? null,
+      p_accounts: f.accountIds?.length ? f.accountIds : null,
       p_category: f.categoryId ?? null,
       p_search: searchTerm(f.search) ?? null,
       p_status: f.status ?? null,
@@ -271,8 +272,8 @@ export const listLastBookedDates = cache(async (accountIds: string[]): Promise<R
   return Object.fromEntries(rows);
 });
 
-/** Booked expenses of a period (optionally one account), lean: what Statistiche groups by merchant. */
-export const listExpenseRows = cache(async (from: ISODate, to: ISODate, accountId: string | null): Promise<ExpenseRow[]> => {
+/** Booked expenses of a period (optionally some accounts, empty = all), lean: what Statistiche groups by merchant. */
+export const listExpenseRows = cache(async (from: ISODate, to: ISODate, accountIds: string[]): Promise<ExpenseRow[]> => {
   const [supabase, hh] = await Promise.all([createClient(), activeHouseholdId()]);
   const rows: ExpenseRow[] = [];
   for (let start = 0; ; start += 1000) {
@@ -284,7 +285,7 @@ export const listExpenseRows = cache(async (from: ISODate, to: ISODate, accountI
       .eq("status", "booked")
       .gte("booked_on", from)
       .lte("booked_on", to);
-    if (accountId) q = q.eq("account_id", accountId);
+    if (accountIds.length) q = q.in("account_id", accountIds);
     const { data, error } = await q.order("id").range(start, start + 999);
     if (error) throw error;
     for (const r of data ?? [])

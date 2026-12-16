@@ -14,7 +14,7 @@ export async function loadStatementRows(accountId: string, period: StatementPeri
   // One extra row tells whether "Mostra altri" is needed.
   const limit = period.limit + 1;
   if (period.kind === "recent") {
-    const { page, hasMore } = takePage(await listTransactions({ accountId, status: "booked", limit }), period.limit);
+    const { page, hasMore } = takePage(await listTransactions({ accountIds: [accountId], status: "booked", limit }), period.limit);
     if (page.length === 0) return { rows: [], openingCents: null, hasMore };
     // Every row up to the newest date precedes the newest row, so this is the balance right after it.
     const closing = await balanceBefore(accountId, addDays(page[0].bookedOn, 1));
@@ -22,7 +22,7 @@ export async function loadStatementRows(accountId: string, period: StatementPeri
     return { rows: withRunningBalanceToClosing(closing, groupBankOperations(page)), openingCents: null, hasMore };
   }
   const [txns, opening, closing] = await Promise.all([
-    listTransactions({ accountId, from: period.from, to: period.to, status: "booked", limit }),
+    listTransactions({ accountIds: [accountId], from: period.from, to: period.to, status: "booked", limit }),
     balanceBefore(accountId, period.from),
     // Balance at the end of the period, i.e. right after its newest row.
     balanceBefore(accountId, addDays(period.to, 1)),

@@ -1,18 +1,19 @@
 "use client";
 
 import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
-import { ALL_ACCOUNTS } from "./account-filter";
+import type { AccountSelection } from "@/lib/domain/account-selection";
 
 interface ProjectionAccountState {
-  selected: string;
-  setSelected: (id: string) => void;
+  /** Selected accounts; empty = all. */
+  selected: AccountSelection;
+  setSelected: (ids: AccountSelection) => void;
 }
 
-const ProjectionAccountContext = createContext<ProjectionAccountState>({ selected: ALL_ACCOUNTS, setSelected: () => {} });
+const ProjectionAccountContext = createContext<ProjectionAccountState>({ selected: [], setSelected: () => {} });
 
-// Client-only selection: switching account re-filters already streamed data, no server round trip.
+// Client-only selection: switching accounts re-filters already streamed data, no server round trip.
 export function ProjectionAccountProvider({ children }: { children: ReactNode }) {
-  const [selected, setSelected] = useState(ALL_ACCOUNTS);
+  const [selected, setSelected] = useState<AccountSelection>([]);
   const value = useMemo(() => ({ selected, setSelected }), [selected]);
   return <ProjectionAccountContext.Provider value={value}>{children}</ProjectionAccountContext.Provider>;
 }

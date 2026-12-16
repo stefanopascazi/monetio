@@ -20,7 +20,7 @@ export async function StatementCard({ accountId, openingDate, period, today }: {
   const [{ accounts, categories, members, refs, catRefs }, { rows, openingCents, hasMore }, totals] = await Promise.all([
     loadStatementRefs(),
     loadStatementRows(accountId, period),
-    transactionTotals({ accountId, status: "booked", ...dated }),
+    transactionTotals({ accountIds: [accountId], status: "booked", ...dated }),
   ]);
   const views = new Map(rows.map((r) => [r.id, toTxnView(r, accounts, categories, members)]));
   const basePath = `/conti/${accountId}`;

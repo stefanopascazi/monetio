@@ -7,10 +7,11 @@ import { ProjectionAccountPicker } from "./ProjectionAccountPicker";
 const accounts = [
   { id: "a", name: "Conto A" },
   { id: "b", name: "Conto B" },
+  { id: "c", name: "Conto C" },
 ];
 
 function Probe() {
-  return <output>{useProjectionAccount().selected}</output>;
+  return <output>{useProjectionAccount().selected.join(",") || "all"}</output>;
 }
 
 describe("ProjectionAccountPicker", () => {
@@ -22,8 +23,9 @@ describe("ProjectionAccountPicker", () => {
       </ProjectionAccountProvider>,
     );
     expect(screen.getByRole("status")).toHaveTextContent("all");
-    await userEvent.selectOptions(screen.getByLabelText("Conto"), "b");
-    expect(screen.getByRole("status")).toHaveTextContent("b");
+    await userEvent.click(screen.getByRole("button", { name: "Conto B" }));
+    await userEvent.click(screen.getByRole("button", { name: "Conto C" }));
+    expect(screen.getByRole("status")).toHaveTextContent("b,c");
   });
 
   it("hides itself with a single account", () => {

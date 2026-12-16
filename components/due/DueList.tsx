@@ -2,8 +2,10 @@
 
 import { CalendarCheck, FileCheck2, PencilLine, Search } from "lucide-react";
 import { useState } from "react";
-import { Badge, Button, Card, DueItem, EmptyState, Select, TextField } from "@monetio/ui";
+import { Badge, Button, Card, DueItem, EmptyState, TextField } from "@monetio/ui";
+import { AccountFilter } from "@/components/common/AccountFilter";
 import type { NamedRef } from "@/components/common/options";
+import { type AccountSelection, inSelection } from "@/lib/domain/account-selection";
 import { groupDueByMonth } from "@/lib/data/due-groups";
 import { isoToDate } from "@/lib/domain/dates";
 import type { PaymentMethod, RuleFrequency } from "@/lib/domain/types";
@@ -34,7 +36,7 @@ export interface DueView {
 
 const normalize = (s: string) => s.toLocaleLowerCase("it").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
-/** Deadlines by month; with `accounts` it also shows a search box and an account filter. */
+/** Deadlines by month; with `accounts` it also shows a search box and a multi-account filter. */
 export function DueList({
   items: all,
   today,
@@ -49,9 +51,9 @@ export function DueList({
   accounts?: NamedRef[];
 }) {
   const [query, setQuery] = useState("");
-  const [accountId, setAccountId] = useState("");
+  const [accountIds, setAccountIds] = useState<AccountSelection>([]);
   const q = normalize(query.trim());
-  const items = all.filter((e) => (!accountId || e.accountId === accountId) && (!q || normalize(`${e.description} ${e.accountName}`).includes(q)));
+  const items = all.filter((e) => inSelection(accountIds, e.accountId) && (!q || normalize(`${e.description} ${e.accountName}`).includes(q)));
   // One inline panel at a time: paying an item or entering its actual amount.
   const [open, setOpen] = useState<{
     key: string;
@@ -61,14 +63,9 @@ export function DueList({
   return (
     <Card tone="coral" title={title} subtitle={subtitle} padding="none">
       {accounts && (
-        <div className="grid grid-cols-1 gap-3 px-5 pb-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-3 px-5 pb-4">
           <TextField label="Cerca" placeholder="Es. luce, quota" value={query} onChange={(e) => setQuery(e.target.value)} prefix={<Search className="size-4" aria-hidden="true" />} />
-          <Select
-            label="Conto"
-            value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}
-            options={[{ value: "", label: "Tutti i conti" }, ...accounts.map((a) => ({ value: a.id, label: a.name }))]}
-          />
+          <AccountFilter accounts={accounts} value={accountIds} onChange={setAccountIds} />
         </div>
       )}
       {!items.length ? (

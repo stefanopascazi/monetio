@@ -6,6 +6,7 @@ import { listMonthlyBalances } from "@/lib/data/queries";
 import { loadReliability } from "@/lib/data/reliability";
 import { combinedUncertainty } from "@/lib/domain/reliability";
 import { addMonthsToKey, monthKey, startOfMonth } from "@/lib/domain/dates";
+import { ALL_SERIES } from "./account/account-filter";
 import type { ProjectionSeries } from "./ProjectionPanel";
 
 /** Months of month-end history before the projection. */
@@ -35,7 +36,7 @@ export const loadProjectionSeries = cache(async (months: number): Promise<Projec
   return [
     series(
       accounts.map((a) => a.id),
-      "all",
+      ALL_SERIES,
       "tutti i conti",
     ),
     ...accounts.map((a) => series([a.id], a.id, a.name)),

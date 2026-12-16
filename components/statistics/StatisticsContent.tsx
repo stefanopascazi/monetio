@@ -5,9 +5,9 @@ import { loadStatistics } from "./data";
 import { FixedVariableCard } from "./FixedVariableCard";
 import { TopMerchantsList } from "./TopMerchantsList";
 
-/** Booked figures of the selected account and period. */
-export async function StatisticsContent({ accountId, months }: { accountId: string | null; months: number }) {
-  const s = await loadStatistics(accountId, months);
+/** Booked figures of the selected accounts and period. */
+export async function StatisticsContent({ accountIds, months }: { accountIds: string[]; months: number }) {
+  const s = await loadStatistics(accountIds, months);
   const range = `${monthLabel(s.period[0])} – ${monthLabel(s.period[s.period.length - 1])}`;
   return (
     <>
