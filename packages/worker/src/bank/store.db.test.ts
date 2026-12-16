@@ -300,3 +300,14 @@ describe.skipIf(!sql)("bank sync store queued items re-matching (#144)", () => {
     });
   });
 });
+
+describe.skipIf(!sql)("bank sync store trash tombstones (#106)", () => {
+  it("treats refs of bank movements moved to the trash as known", async () => {
+    await withAccount(async (tx, { acc }) => {
+      await tx`insert into bank_ref_tombstones (account_id, bank_ref) values (${acc}, 'gone-1')`;
+      const store = createPostgresBankSyncStore(tx as unknown as Sql);
+      const { reviewRefs } = await store.loadExisting(acc, "2026-01-01" as never);
+      expect(reviewRefs).toContain("gone-1");
+    });
+  });
+});

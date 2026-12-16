@@ -75,7 +75,9 @@ export function createPostgresBankSyncStore(sql: Sql): BankSyncStore {
           from transactions t
           left join recurring_rules r on r.id = t.recurring_rule_id
           where t.account_id = ${accountId} and t.booked_on >= ${from} and t.parent_transaction_id is null`,
-        sql`select bank_ref from bank_sync_reviews where account_id = ${accountId}`,
+        // Refs of bank movements moved to the trash (#106) count as known: never imported again.
+        sql`select bank_ref from bank_sync_reviews where account_id = ${accountId}
+            union all select bank_ref from bank_ref_tombstones where account_id = ${accountId}`,
         // Fee rows of payments (#160), paired with the bank's fee movements after matching.
         sql`
           select id, parent_transaction_id, booked_on, amount_cents, coalesce(bank_ref, bank_batch_ref) as bank_ref

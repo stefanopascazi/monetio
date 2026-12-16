@@ -73,11 +73,11 @@ export function TransactionDetails({ t, accounts, categories, onDone }: { t: Txn
         message={
           t.isTransfer
             ? t.feeCents
-              ? "Elimino il giroconto su entrambi i conti e le sue spese? Resterà nello storico modifiche."
-              : "Elimino il giroconto su entrambi i conti? Resterà nello storico modifiche."
+              ? "Elimino il giroconto su entrambi i conti e le sue spese? Potrai recuperarlo dal cestino per 30 giorni."
+              : "Elimino il giroconto su entrambi i conti? Potrai recuperarlo dal cestino per 30 giorni."
             : t.paymentMethod
-              ? "Elimino il movimento e le sue eventuali spese? Resterà nello storico modifiche."
-              : "Elimino il movimento? Resterà nello storico modifiche."
+              ? "Elimino il movimento e le sue eventuali spese? Potrai recuperarlo dal cestino per 30 giorni."
+              : "Elimino il movimento? Potrai recuperarlo dal cestino per 30 giorni."
         }
         confirmLabel="Elimina"
         onConfirm={() => run(() => deleteTransaction(t.id), onDone)}

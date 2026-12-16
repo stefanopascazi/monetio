@@ -38,7 +38,7 @@ function ruleSchedule(rule: unknown): "auto" | "due" | "estimate" | null {
 export function createPreviewSyncStore(supabase: Client): Pick<SyncStore, "loadExisting" | "loadCategoryHints" | "loadMatchContext"> {
   return {
     async loadExisting(accountId: string, from: ISODate) {
-      const [txns, reviews, fees] = await Promise.all([
+      const [txns, reviews, tombstones, fees] = await Promise.all([
         readPages((a, b) =>
           supabase
             .from("transactions")
@@ -50,6 +50,8 @@ export function createPreviewSyncStore(supabase: Client): Pick<SyncStore, "loadE
             .range(a, b),
         ),
         readPages((a, b) => supabase.from("bank_sync_reviews").select("bank_ref").eq("account_id", accountId).order("id").range(a, b)),
+        // Bank movements moved to the trash (#106) are never imported again.
+        readPages((a, b) => supabase.from("bank_ref_tombstones").select("bank_ref").eq("account_id", accountId).order("bank_ref").range(a, b)),
         // Fee rows of payments (#160), paired with the bank's fee movements after matching.
         readPages((a, b) =>
           supabase
@@ -75,7 +77,7 @@ export function createPreviewSyncStore(supabase: Client): Pick<SyncStore, "loadE
           categoryId: t.category_id,
           ruleRef: ruleRef(t.recurring_rule_id, t.contribution_rule_id),
         })),
-        reviewRefs: reviews.map((r) => r.bank_ref),
+        reviewRefs: [...reviews, ...tombstones].map((r) => r.bank_ref),
         fees: fees.map((f) => ({
           id: f.id,
           parentId: f.parent_transaction_id as string,

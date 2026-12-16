@@ -67,10 +67,10 @@ export async function deleteRule(id: string): Promise<ActionState> {
   if (!isUUID(id)) return failure("Ricorrenza non trovata.");
   await getContext();
   const supabase = await createClient();
-  const { error } = await supabase.from("recurring_rules").delete().eq("id", id);
-  if (error) return failure(dbErrorMessage(error));
+  const { error } = await supabase.rpc("trash_rule", { p_id: id });
+  if (error) return failure(error.code === "P0002" ? "Ricorrenza non trovata." : dbErrorMessage(error));
   refresh();
-  return success("Ricorrenza eliminata.");
+  return success("Ricorrenza spostata nel cestino.");
 }
 
 function contributionRow(v: ReturnType<typeof parseContributionForm> & { ok: true }) {
@@ -118,10 +118,10 @@ export async function deleteContribution(id: string): Promise<ActionState> {
   if (!isUUID(id)) return failure("Quota non trovata.");
   await getContext();
   const supabase = await createClient();
-  const { error } = await supabase.from("contribution_rules").delete().eq("id", id);
-  if (error) return failure(dbErrorMessage(error));
+  const { error } = await supabase.rpc("trash_contribution", { p_id: id });
+  if (error) return failure(error.code === "P0002" ? "Quota non trovata." : dbErrorMessage(error));
   refresh();
-  return success("Quota eliminata.");
+  return success("Quota spostata nel cestino.");
 }
 
 /**
