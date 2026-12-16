@@ -202,4 +202,63 @@ describe.skipIf(!sql)("integrity checks", () => {
       await acc();
     });
   });
+
+  it("bank_double_count: a bank movement both on its own row and in a cumulative match", async () => {
+    await withHousehold(async ({ acc, tr, findings }) => {
+      const a = await acc();
+      // Clean: a single match, and a cumulative match of two rows.
+      await tr({ account_id: a, source: "bank", bank_ref: "ok-1" });
+      await tr({ account_id: a, bank_batch_ref: "ok-2" });
+      await tr({ account_id: a, bank_batch_ref: "ok-2" });
+      expect(await findings("bank_double_count")).toEqual([]);
+      const own = await tr({ account_id: a, source: "bank", bank_ref: "dup" });
+      const x = await tr({ account_id: a, bank_batch_ref: "dup" });
+      const y = await tr({ account_id: a, bank_batch_ref: "dup" });
+      const [f] = await findings("bank_double_count");
+      expect(f.details).toMatchObject({ account_id: a, transaction_ids: [own, x, y].sort() });
+      expect(f.details.ref_hash).toHaveLength(8);
+      expect(JSON.stringify(f)).not.toContain("dup");
+    });
+  });
+
+  it("bank_match_broken: a cumulative match left with one row, or a matched row still planned", async () => {
+    await withHousehold(async ({ acc, tr, findings }) => {
+      const a = await acc();
+      const lone = await tr({ account_id: a, bank_batch_ref: "batch-1" });
+      const planned = await tr({ account_id: a, status: "planned", bank_ref: "ref-p", booked_on: "2026-10-20" });
+      const got = await findings("bank_match_broken");
+      expect(got.map((f) => f.details.reason).sort()).toEqual(["cumulative_single_row", "matched_planned"]);
+      expect(got.find((f) => f.details.reason === "cumulative_single_row")!.details.transaction_ids).toEqual([lone]);
+      expect(got.find((f) => f.details.reason === "matched_planned")!.details.transaction_id).toBe(planned);
+    });
+  });
+
+  it("fee_detached: a fee on another account, with another status, or matched without its payment", async () => {
+    await withHousehold(async ({ acc, tr, findings }) => {
+      const a = await acc("A");
+      const b = await acc("B");
+      // Clean: fee and payment matched together, same account and status.
+      const paid = await tr({ account_id: a, payment_method: "bank_transfer", bank_ref: "pay-1" });
+      await tr({ account_id: a, parent_transaction_id: paid, amount_cents: -100, bank_ref: "fee-1" });
+      expect(await findings("fee_detached")).toEqual([]);
+      const p1 = await tr({ account_id: a, payment_method: "bank_transfer" });
+      const f1 = await tr({ account_id: b, parent_transaction_id: p1, amount_cents: -100 });
+      const p2 = await tr({ account_id: a, payment_method: "bank_transfer" });
+      const f2 = await tr({ account_id: a, parent_transaction_id: p2, amount_cents: -100, status: "planned" });
+      const p3 = await tr({ account_id: a, payment_method: "bank_transfer" });
+      const f3 = await tr({ account_id: a, parent_transaction_id: p3, amount_cents: -100, bank_ref: "fee-3" });
+      const reasons = Object.fromEntries((await findings("fee_detached")).map((f) => [f.details.fee_id, f.details.reason]));
+      expect(reasons).toEqual({ [f1]: "other_account", [f2]: "status_differs", [f3]: "matched_without_payment" });
+    });
+  });
+
+  it("stale_rejection: counts rejections whose bank movement is gone", async () => {
+    await withHousehold(async ({ tx, hh, acc, tr, findings }) => {
+      const a = await acc();
+      await tr({ account_id: a, source: "bank", bank_ref: "still-here" });
+      await tx`insert into bank_match_rejections (household_id, account_id, bank_ref, expectation) values
+                 (${hh}, ${a}, 'still-here', 'e1'), (${hh}, ${a}, 'gone', 'e1'), (${hh}, ${a}, 'gone', 'e2')`;
+      expect((await findings("stale_rejection")).map((f) => f.details)).toEqual([{ account_id: a, rejections: 2 }]);
+    });
+  });
 });

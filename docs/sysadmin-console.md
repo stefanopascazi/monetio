@@ -20,6 +20,10 @@ goes through the security-definer functions above, which refuse callers who are 
 - `integrity_findings()` lists current anomalies (ids, dates, counts only), platform invariants only:
   `rule_double_booking`, `transfer_mismatch`, `orphan_movement`, `household_without_admin`, `balance_drift`.
   Unlinked or one-sided transfers are a household's own data, not platform anomalies (migration 0040).
+- Bank reconciliation checks (migration 0059): `bank_double_count` (a bank movement both on its own row and in a
+  cumulative match), `bank_match_broken` (cumulative match left with one row, matched row still planned),
+  `fee_detached` (fee row on another account, with another status, or matched without its payment) and the
+  informational `stale_rejection` (rejections whose bank movement is gone). Bank refs leave only as an 8-character hash.
 - `run_integrity_checks()` reconciles `integrity_anomalies` (new, still open, resolved) and logs `integrity_runs`.
 - Worker job `integrity-check`: nightly after 04:00 Italian time, or within 2 minutes of a console request
   (`admin_request_job('integrity-check')`, audit-logged). The console reads `admin_integrity()`.
