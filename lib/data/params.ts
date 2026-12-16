@@ -17,10 +17,13 @@ export function stringParam(v: string | string[] | undefined): string | undefine
   return s || undefined;
 }
 
-/** Builds `path?query` keeping only defined values. */
-export function withQuery(path: string, query: Record<string, string | number | undefined | null>): string {
+type QueryValue = string | number | undefined | null;
+
+/** Builds `path?query` keeping only defined values; arrays repeat the key (`?conto=a&conto=b`). */
+export function withQuery(path: string, query: Record<string, QueryValue | readonly QueryValue[]>): string {
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  for (const [k, raw] of Object.entries(query))
+    for (const v of Array.isArray(raw) ? raw : [raw]) if (v !== undefined && v !== null && v !== "") q.append(k, String(v));
   const s = q.toString();
   return s ? `${path}?${s}` : path;
 }

@@ -5,6 +5,7 @@ import { cashflowSeries } from "@/lib/data/flows";
 import { lastMonths } from "@/lib/data/history";
 import { listAccounts, listCategories, listExpenseRows, listFlows, listRules } from "@/lib/data/queries";
 import { categoryComparison, fixedAndVariable, periodTotals, topMerchants } from "@/lib/data/statistics";
+import { type AccountSelection, filterByAccount } from "@/lib/domain/account-selection";
 import { addMonthsToKey, endOfMonth, monthKey, startOfMonth, todayISO } from "@/lib/domain/dates";
 
 /** Visible, non-archived accounts offered by the filter. */
@@ -12,9 +13,9 @@ export const loadStatisticsAccounts = cache(async () => (await listAccounts()).f
 
 /**
  * Statistics over the last `months` complete months (the running one would skew averages), for one
- * account or all. The category comparison sets the last complete month against the `months` before it.
+ * selection of accounts (empty = all). The category comparison sets the last complete month against the `months` before it.
  */
-export const loadStatistics = cache(async (accountId: string | null, months: number) => {
+export const loadStatistics = cache(async (accountIds: AccountSelection, months: number) => {
   // Session first: marks the render as dynamic before reading today's date.
   await getContext();
   const last = addMonthsToKey(monthKey(todayISO()), -1);
@@ -22,13 +23,13 @@ export const loadStatistics = cache(async (accountId: string | null, months: num
   const base = lastMonths(addMonthsToKey(last, -1), months);
   const [allFlows, rows, categories, rules] = await Promise.all([
     listFlows(startOfMonth(base[0])),
-    listExpenseRows(startOfMonth(period[0]), endOfMonth(last), accountId),
+    listExpenseRows(startOfMonth(period[0]), endOfMonth(last), accountIds),
     listCategories(),
     listRules(),
   ]);
   // Categories of fixed commitments; estimates are budgets for variable spending, so they stay out.
   const fixedCategories = new Set(rules.filter((r) => r.active && r.kind === "expense" && r.schedule !== "estimate" && r.categoryId).map((r) => r.categoryId!));
-  const flows = accountId ? allFlows.filter((f) => f.accountId === accountId) : allFlows;
+  const flows = filterByAccount(allFlows, accountIds);
   return {
     period,
     month: last,

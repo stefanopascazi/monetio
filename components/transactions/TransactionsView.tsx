@@ -7,6 +7,7 @@ import { categoryRefs } from "@/components/common/options";
 import { listAccounts, listCategories, listTransactions, transactionTotals } from "@/lib/data/queries";
 import { toTxnView } from "@/lib/data/views";
 import { groupBankOperations } from "@/lib/domain/bank-operations";
+import { selectionParam } from "@/lib/domain/account-selection";
 import { addMonthsToKey, endOfMonth, monthKey, monthLabel, startOfMonth, todayISO } from "@/lib/domain/dates";
 import { TransactionFilters } from "./TransactionFilters";
 import { TransactionList } from "./TransactionList";
@@ -18,11 +19,12 @@ export async function TransactionsView({ searchParams }: { searchParams: Promise
   const [sp, { members }] = await Promise.all([searchParams, getContext()]);
   const today = todayISO();
   const month = monthParam(sp.mese, monthKey(today));
-  const accountId = stringParam(sp.conto);
   const categoryId = stringParam(sp.categoria);
   const q = stringParam(sp.q);
   const limit = pageSizeParam(sp.n);
-  const filter = { from: startOfMonth(month), to: endOfMonth(month), accountId, categoryId, search: q };
+  // Not checked against the accounts list, so queries start at once: RLS limits rows to visible accounts.
+  const accountIds = selectionParam(sp.conto);
+  const filter = { from: startOfMonth(month), to: endOfMonth(month), accountIds, categoryId, search: q };
 
   // One extra row tells whether there is more to show; totals cover the whole month.
   const [accounts, categories, rows, totals] = await Promise.all([
@@ -38,7 +40,7 @@ export async function TransactionsView({ searchParams }: { searchParams: Promise
   const hasMore = rows.length > limit;
   const refs = accounts.filter((a) => !a.archived).map((a) => ({ id: a.id, name: a.name }));
   const catRefs = categoryRefs(categories);
-  const nav = (m: string) => withQuery("/movimenti", { mese: m, conto: accountId, categoria: categoryId, q });
+  const nav = (m: string) => withQuery("/movimenti", { mese: m, conto: accountIds, categoria: categoryId, q });
 
   return (
     <>
@@ -57,7 +59,7 @@ export async function TransactionsView({ searchParams }: { searchParams: Promise
           </div>
         </div>
         <div className="flex flex-col gap-4">
-          <TransactionFilters month={month} accountId={accountId} categoryId={categoryId} q={q} accounts={refs} categories={catRefs} />
+          <TransactionFilters month={month} accountIds={accountIds} categoryId={categoryId} q={q} accounts={refs} categories={catRefs} />
           <Card
             title={`${totals.count} movimenti`}
             subtitle="Giroconti e rettifiche esclusi dai totali"
@@ -68,7 +70,7 @@ export async function TransactionsView({ searchParams }: { searchParams: Promise
             {hasMore && (
               <div className="flex justify-center border-t border-border p-4">
                 <Link
-                  href={withQuery("/movimenti", { mese: month, conto: accountId, categoria: categoryId, q, n: limit + PAGE_STEP })}
+                  href={withQuery("/movimenti", { mese: month, conto: accountIds, categoria: categoryId, q, n: limit + PAGE_STEP })}
                   scroll={false}
                   className="rounded-full bg-surface-sunken px-5 py-2 text-sm font-semibold text-brand-ink hover:bg-brand-soft"
                 >

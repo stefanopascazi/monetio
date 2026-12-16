@@ -15,6 +15,8 @@ describe("params", () => {
     expect(stringParam(" bar ")).toBe("bar");
     expect(withQuery("/movimenti", { mese: "2026-11", conto: undefined, q: "" })).toBe("/movimenti?mese=2026-11");
     expect(withQuery("/x", {})).toBe("/x");
+    expect(withQuery("/movimenti", { conto: ["a", "b"], q: undefined })).toBe("/movimenti?conto=a&conto=b");
+    expect(withQuery("/movimenti", { conto: [] })).toBe("/movimenti");
   });
 
   it("accepts only real calendar dates", () => {
